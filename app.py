@@ -1,12 +1,30 @@
-import os, re, glob, json, sys, secrets, hashlib, base64, unicodedata, time
+import os, re, glob, json, sys, secrets, hashlib, base64, unicodedata, time, subprocess, shutil, tempfile
 from functools import wraps
-import psycopg
+import psycopg, psycopg.conninfo
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from flask import Flask, request, jsonify, session, redirect, render_template, g, Response, has_request_context
 from werkzeug.middleware.proxy_fix import ProxyFix
-from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.security import generate_password_hash as _scrypt_hash, check_password_hash as _scrypt_check
+try:   # Argon2id (pip install argon2-cffi). Sem a biblioteca o sistema continua funcionando com scrypt (também memory-hard) até ela ser instalada.
+    from argon2 import PasswordHasher
+    _PH = PasswordHasher()
+except ImportError: _PH = None
+
+def generate_password_hash(senha):
+    """Hash de senha: Argon2id quando disponível; senão scrypt. Nunca guarda a senha em claro."""
+    return _PH.hash(senha) if _PH else _scrypt_hash(senha)
+
+def check_password_hash(h, senha):
+    try:
+        if str(h).startswith("$argon2"): return bool(_PH) and bool(_PH.verify(h, senha))
+        return _scrypt_check(h, senha)
+    except Exception: return False
+
+def precisa_rehash(h):
+    """Hash antigo (scrypt) é regravado como Argon2id no próximo login bem-sucedido."""
+    return bool(_PH) and not str(h).startswith("$argon2")
 
 from flask.json.provider import DefaultJSONProvider
 class Prov(DefaultJSONProvider):
@@ -111,6 +129,7 @@ def _ip_limitado(c, ip):
 
 def _falha_ip(c, ip):
     c.execute("INSERT INTO login_falhas_ip(ip) VALUES(%s)", (ip,))
+    c.execute("DELETE FROM login_falhas_ip WHERE created_at < now() - interval '7 days'")   # tabela de controle (não é registro oficial): só a janela recente importa
 
 def _falha_senha_conta(c, u, origem):
     """Conta uma senha incorreta. Na 5ª seguida a conta é BLOQUEADA, sem prazo: só o administrador libera.
@@ -324,6 +343,8 @@ def login():
                         else: ok = bool(c.execute("SELECT 1 FROM membro_acesso a JOIN membros m ON m.id=a.membro_id WHERE a.usuario_id=%s AND a.situacao='ativo' AND m.excluido_em IS NULL", (u["id"],)).fetchone())
                     if ok:
                         c.execute("UPDATE usuarios SET falhas_login=0 WHERE id=%s", (u["id"],))
+                        if precisa_rehash(u["senha_hash"]):   # atualiza o algoritmo do hash sem o usuário perceber
+                            u["senha_hash"] = generate_password_hash(senha); c.execute("UPDATE usuarios SET senha_hash=%s WHERE id=%s", (u["senha_hash"], u["id"]))
                         if membro: c.execute("UPDATE membro_acesso SET ultimo_acesso_em=now() WHERE usuario_id=%s", (u["id"],))
                         audit(c, "login_sucesso", "usuarios", u["login"], usuario_id=u["id"], usuario_nome=u["nome"], perfil=u["perfil"])
                     else:
@@ -1253,6 +1274,313 @@ def desbloquear_usuario(id):
         audit(c, "desbloqueio_administrativo", "usuarios", id, antes=dict(bloqueado=True, bloqueado_em=r["bloqueado_em"]), depois=dict(bloqueado=False, login=r["login"], perfil=r["perfil"]), motivo=motivo or None)
     return jsonify(ok=True, login=r["login"])
 
+# ---------------------------------------------------------------- LGPD: finalidades, direitos dos titulares, retenção, incidentes
+# Tudo aqui é só do administrador. Nada é apagado: as decisões e andamentos ficam registrados (e na auditoria).
+SOL_TIPOS = {"confirmacao": "Confirmação da existência de tratamento", "acesso": "Acesso aos dados", "correcao": "Correção de dados incompletos, inexatos ou desatualizados",
+             "anonimizacao_bloqueio_eliminacao": "Anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou ilícitos", "portabilidade": "Portabilidade",
+             "eliminacao_consentimento": "Eliminação de dados tratados com consentimento", "compartilhamento": "Informação sobre compartilhamento de dados",
+             "nao_consentir": "Informação sobre a possibilidade de não consentir", "revogacao_consentimento": "Revogação do consentimento", "oposicao": "Oposição ao tratamento",
+             "revisao_decisao": "Revisão de decisão automatizada", "outro": "Outra solicitação"}
+INC_TIPOS = ("vazamento", "acesso_indevido", "perda_documentos", "roubo_credenciais", "alteracao_nao_autorizada", "exposicao_informacoes", "outro")
+
+def _t(d, k, n=3000):
+    v = d.get(k)
+    return v.strip()[:n] if isinstance(v, str) and v.strip() else None
+
+def _dias_uteis(inicio, n):
+    """Soma n dias úteis (segunda a sexta). Feriados NÃO são considerados: confira o prazo real antes de comunicar."""
+    d = inicio
+    while n > 0:
+        d += timedelta(days=1)
+        if d.weekday() < 5: n -= 1
+    return d
+
+def _proto(c, prefixo, seq):
+    return f"{prefixo}-{date.today().year}-{c.execute(f'SELECT nextval(%s::regclass) n', (seq,)).fetchone()['n']:05d}"
+
+@app.get("/api/lgpd/config")
+@so_admin
+def lgpd_config_ler():
+    with conn() as c: return jsonify(c.execute("SELECT controlador_nome,encarregado_nome,encarregado_contato,pequeno_porte,atualizado_em,atualizado_por_nome FROM lgpd_config WHERE id=1").fetchone())
+
+@app.put("/api/lgpd/config")
+@so_admin
+def lgpd_config_salvar():
+    d = request.get_json(silent=True) or {}
+    with conn() as c:
+        ant = c.execute("SELECT controlador_nome,encarregado_nome,encarregado_contato,pequeno_porte FROM lgpd_config WHERE id=1").fetchone()
+        novo = dict(controlador_nome=_t(d, "controlador_nome", 200), encarregado_nome=_t(d, "encarregado_nome", 200), encarregado_contato=_t(d, "encarregado_contato", 200), pequeno_porte=bool(d.get("pequeno_porte")))
+        c.execute("UPDATE lgpd_config SET controlador_nome=%(controlador_nome)s,encarregado_nome=%(encarregado_nome)s,encarregado_contato=%(encarregado_contato)s,pequeno_porte=%(pequeno_porte)s,atualizado_em=now(),atualizado_por_nome=%(por)s WHERE id=1", dict(novo, por=session["nome"]))
+        audit(c, "lgpd_config_alterada", "lgpd_config", 1, antes=ant, depois=novo)
+    return jsonify(ok=True)
+
+@app.get("/api/lgpd/finalidades")
+@so_admin
+def lgpd_finalidades():
+    with conn() as c: return jsonify(c.execute("SELECT * FROM lgpd_finalidades ORDER BY id").fetchall())
+
+@app.put("/api/lgpd/finalidades/<int:id>")
+@so_admin
+def lgpd_finalidade_salvar(id):
+    """Validar uma finalidade exige informar a base legal e a justificativa (o consentimento não é presumido)."""
+    d = request.get_json(silent=True) or {}
+    base, just, hip = _t(d, "base_legal", 500), _t(d, "justificativa", 3000), _t(d, "hipoteses_candidatas", 3000)
+    validar = d.get("status") == "validada"
+    if validar and not (base and just): return jsonify(erro="Para validar, informe a base legal escolhida e a justificativa de por que ela se aplica."), 400
+    with conn() as c:
+        ant = c.execute("SELECT base_legal,justificativa,status FROM lgpd_finalidades WHERE id=%s", (id,)).fetchone()
+        if not ant: return jsonify(erro="Finalidade não encontrada."), 404
+        c.execute("""UPDATE lgpd_finalidades SET base_legal=%s,justificativa=%s,hipoteses_candidatas=coalesce(%s,hipoteses_candidatas),status=%s,
+                     validada_por_nome=CASE WHEN %s THEN %s ELSE NULL END,validada_em=CASE WHEN %s THEN now() ELSE NULL END,updated_at=now() WHERE id=%s""",
+                  (base, just, hip, "validada" if validar else "proposta", validar, session["nome"], validar, id))
+        audit(c, "lgpd_finalidade_validada" if validar else "lgpd_finalidade_alterada", "lgpd_finalidades", id, antes=ant, depois=dict(base_legal=base, justificativa=just, status="validada" if validar else "proposta"))
+    return jsonify(ok=True)
+
+@app.post("/api/lgpd/finalidades")
+@so_admin
+def lgpd_finalidade_criar():
+    d = request.get_json(silent=True) or {}
+    nome, desc, dados = _t(d, "nome", 200), _t(d, "descricao", 2000), _t(d, "dados_tratados", 2000)
+    if not (nome and desc and dados): return jsonify(erro="Informe o nome, a descrição e os dados tratados."), 400
+    try:
+        with conn() as c:
+            fid = c.execute("INSERT INTO lgpd_finalidades(nome,descricao,dados_tratados,sensivel,hipoteses_candidatas) VALUES(%s,%s,%s,%s,%s) RETURNING id", (nome, desc, dados, bool(d.get("sensivel")), _t(d, "hipoteses_candidatas"))).fetchone()["id"]
+            audit(c, "lgpd_finalidade_criada", "lgpd_finalidades", fid, depois=dict(nome=nome))
+    except psycopg.errors.UniqueViolation: return jsonify(erro="Já existe uma finalidade com esse nome."), 400
+    return jsonify(id=fid), 201
+
+@app.get("/api/lgpd/retencao")
+@so_admin
+def lgpd_retencao_listar():
+    with conn() as c: return jsonify(c.execute("SELECT * FROM lgpd_retencao ORDER BY id").fetchall())
+
+@app.put("/api/lgpd/retencao/<int:id>")
+@so_admin
+def lgpd_retencao_salvar(id):
+    d = request.get_json(silent=True) or {}
+    prazo, fund, acao = _t(d, "prazo_texto", 300), _t(d, "fundamento", 1000), d.get("acao_ao_fim")
+    if acao not in ("revisar", "arquivar", "anonimizar", "bloquear", "eliminar_mediante_decisao"): return jsonify(erro="Ação ao fim do prazo inválida."), 400
+    definida = d.get("status") == "definida"
+    if definida and not (prazo and fund): return jsonify(erro="Para marcar como definida, informe o prazo e o fundamento (finalidade, obrigação legal ou outro motivo)."), 400
+    rev = parse_data(d.get("proxima_revisao")) if d.get("proxima_revisao") else None
+    with conn() as c:
+        ant = c.execute("SELECT prazo_texto,fundamento,acao_ao_fim,status,proxima_revisao FROM lgpd_retencao WHERE id=%s", (id,)).fetchone()
+        if not ant: return jsonify(erro="Categoria não encontrada."), 404
+        c.execute("UPDATE lgpd_retencao SET prazo_texto=%s,fundamento=%s,acao_ao_fim=%s,status=%s,proxima_revisao=%s,observacoes=%s,atualizado_em=now(),atualizado_por_nome=%s WHERE id=%s",
+                  (prazo, fund, acao, "definida" if definida else "a_definir", rev, _t(d, "observacoes", 2000), session["nome"], id))
+        audit(c, "lgpd_retencao_alterada", "lgpd_retencao", id, antes=ant, depois=dict(prazo_texto=prazo, fundamento=fund, acao_ao_fim=acao, status="definida" if definida else "a_definir"))
+    return jsonify(ok=True)
+
+@app.get("/api/lgpd/solicitacoes")
+@so_admin
+def lgpd_sol_listar():
+    sit = request.args.get("situacao")
+    w, p_ = ("WHERE s.situacao=%s", (sit,)) if sit in ("recebida", "em_analise", "concluida") else ("", ())
+    with conn() as c:
+        return jsonify(c.execute(f"""SELECT s.id,s.protocolo,s.tipo,s.titular_nome,s.recebida_em,s.prazo_referencia,s.situacao,s.resultado,s.responsavel_nome,s.concluida_em,s.identidade_verificada,
+                                     (s.situacao<>'concluida' AND s.prazo_referencia < current_date) atrasada FROM lgpd_solicitacoes s {w} ORDER BY s.id DESC LIMIT 300""", p_).fetchall())
+
+@app.post("/api/lgpd/solicitacoes")
+@so_admin
+def lgpd_sol_criar():
+    d = request.get_json(silent=True) or {}
+    tipo, nome, desc = d.get("tipo"), _t(d, "titular_nome", 200), _t(d, "descricao", 3000)
+    if tipo not in SOL_TIPOS: return jsonify(erro="Escolha o tipo da solicitação."), 400
+    if not (nome and desc): return jsonify(erro="Informe o nome do titular e a descrição do pedido."), 400
+    mid = _int(d.get("membro_id"), 0) or None
+    rec = parse_data(d.get("recebida_em")) if d.get("recebida_em") else date.today()
+    if rec is None: return jsonify(erro="Data de recebimento inválida."), 400
+    with conn() as c:
+        if mid and not c.execute("SELECT 1 FROM membros WHERE id=%s", (mid,)).fetchone(): return jsonify(erro="Cadastro de membro não encontrado."), 400
+        proto = _proto(c, "SOL", "lgpd_solicitacoes_seq")
+        sid = c.execute("""INSERT INTO lgpd_solicitacoes(protocolo,tipo,titular_nome,titular_contato,membro_id,descricao,canal,recebida_em,prazo_referencia,responsavel_id,responsavel_nome)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""", (proto, tipo, nome, _t(d, "titular_contato", 200), mid, desc, _t(d, "canal", 100), rec, rec + timedelta(days=15), session["uid"], session["nome"])).fetchone()["id"]
+        c.execute("INSERT INTO lgpd_solicitacao_andamentos(solicitacao_id,acao,nota,por_nome) VALUES(%s,'registrada',%s,%s)", (sid, "Solicitação registrada", session["nome"]))
+        audit(c, "lgpd_solicitacao_registrada", "lgpd_solicitacoes", sid, depois=dict(protocolo=proto, tipo=tipo, membro_id=mid))
+    return jsonify(id=sid, protocolo=proto), 201
+
+@app.get("/api/lgpd/solicitacoes/<int:id>")
+@so_admin
+def lgpd_sol_ver(id):
+    with conn() as c:
+        r = c.execute("SELECT * FROM lgpd_solicitacoes WHERE id=%s", (id,)).fetchone()
+        if not r: return jsonify(erro="Solicitação não encontrada."), 404
+        r["tipo_rotulo"] = SOL_TIPOS.get(r["tipo"], r["tipo"])
+        r["andamentos"] = c.execute("SELECT acao,nota,por_nome,created_at FROM lgpd_solicitacao_andamentos WHERE solicitacao_id=%s ORDER BY id", (id,)).fetchall()
+    return jsonify(r)
+
+@app.post("/api/lgpd/solicitacoes/<int:id>/andamento")
+@so_admin
+def lgpd_sol_andamento(id):
+    """Registra uma providência (ex.: identidade conferida, pedido de informação). Só acrescenta; nunca altera o que já foi registrado."""
+    d = request.get_json(silent=True) or {}
+    nota = _t(d, "nota", 2000)
+    if not nota: return jsonify(erro="Descreva a providência."), 400
+    with conn() as c:
+        r = c.execute("SELECT situacao FROM lgpd_solicitacoes WHERE id=%s FOR UPDATE", (id,)).fetchone()
+        if not r: return jsonify(erro="Solicitação não encontrada."), 404
+        if r["situacao"] == "concluida": return jsonify(erro="Solicitação já concluída."), 409
+        c.execute("INSERT INTO lgpd_solicitacao_andamentos(solicitacao_id,acao,nota,por_nome) VALUES(%s,%s,%s,%s)", (id, "providencia", nota, session["nome"]))
+        c.execute("UPDATE lgpd_solicitacoes SET situacao='em_analise',identidade_verificada=identidade_verificada OR %s WHERE id=%s", (bool(d.get("identidade_verificada")), id))
+        audit(c, "lgpd_solicitacao_andamento", "lgpd_solicitacoes", id, depois=dict(identidade_verificada=bool(d.get("identidade_verificada"))))
+    return jsonify(ok=True)
+
+@app.post("/api/lgpd/solicitacoes/<int:id>/concluir")
+@so_admin
+def lgpd_sol_concluir(id):
+    """Decisão documentada. Não elimina nada automaticamente: eliminação/anonimização, quando cabíveis, são executadas por procedimento técnico autorizado e descritas em 'medida aplicada'."""
+    d = request.get_json(silent=True) or {}
+    res, fund, med = d.get("resultado"), _t(d, "fundamentacao", 3000), _t(d, "medida_aplicada", 2000)
+    if res not in ("atendida", "atendida_parcialmente", "negada"): return jsonify(erro="Escolha o resultado."), 400
+    if not fund: return jsonify(erro="Informe a fundamentação da decisão (inclusive a justificativa de conservação, se for o caso)."), 400
+    with conn() as c:
+        r = c.execute("""UPDATE lgpd_solicitacoes SET situacao='concluida',resultado=%s,decisao_fundamentacao=%s,medida_aplicada=%s,responsavel_id=%s,responsavel_nome=%s,concluida_em=now()
+                         WHERE id=%s AND situacao<>'concluida' RETURNING protocolo""", (res, fund, med, session["uid"], session["nome"], id)).fetchone()
+        if not r: return jsonify(erro="Solicitação não encontrada ou já concluída."), 409
+        c.execute("INSERT INTO lgpd_solicitacao_andamentos(solicitacao_id,acao,nota,por_nome) VALUES(%s,'concluida',%s,%s)", (id, f"{res}: {fund}", session["nome"]))
+        audit(c, "lgpd_solicitacao_concluida", "lgpd_solicitacoes", id, depois=dict(protocolo=r["protocolo"], resultado=res), motivo=fund)
+    return jsonify(ok=True)
+
+@app.get("/api/lgpd/solicitacoes/<int:id>/dados")
+@so_admin
+def lgpd_sol_dados(id):
+    """Cópia dos dados do titular (acesso/portabilidade) em JSON. Só após conferir a identidade; a exportação fica na auditoria."""
+    with conn() as c:
+        r = c.execute("SELECT membro_id,protocolo,identidade_verificada FROM lgpd_solicitacoes WHERE id=%s", (id,)).fetchone()
+        if not r or not r["membro_id"]: return jsonify(erro="Vincule a solicitação a um cadastro de membro para gerar a cópia dos dados."), 400
+        if not r["identidade_verificada"]: return jsonify(erro="Registre primeiro a conferência da identidade do titular (providência com “identidade conferida”)."), 409
+        m = c.execute("SELECT * FROM membros WHERE id=%s", (r["membro_id"],)).fetchone()
+        out = dict(protocolo=r["protocolo"], gerado_em=datetime.now().isoformat(timespec="seconds"), cadastro={k: v for k, v in m.items() if k != "nome_busca"},
+                   historico=c.execute("SELECT data,secretario_nome,descricao FROM historico_membro WHERE membro_id=%s ORDER BY data,id", (r["membro_id"],)).fetchall(),
+                   alteracoes_pelo_portal=c.execute("SELECT usuario_nome,campos,created_at FROM membro_alteracoes WHERE membro_id=%s ORDER BY id", (r["membro_id"],)).fetchall(),
+                   fichas_do_portal=c.execute("SELECT tipo,situacao,enviada_em,decidida_em,justificativa FROM portal_fichas WHERE membro_id=%s ORDER BY id", (r["membro_id"],)).fetchall())
+        audit(c, "exportacao_dados_titular", "membros", r["membro_id"], depois=dict(protocolo=r["protocolo"]))
+    resp = Response(json.dumps(out, ensure_ascii=False, indent=2, default=str), mimetype="application/json")
+    resp.headers["Content-Disposition"] = f'attachment; filename="dados-titular-{r["protocolo"]}.json"'
+    return resp
+
+@app.get("/api/lgpd/incidentes")
+@so_admin
+def lgpd_inc_listar():
+    with conn() as c:
+        return jsonify(c.execute("""SELECT id,protocolo,tipo,conhecimento_em,situacao,risco_relevante,comunicar_anpd,anpd_comunicada_em,comunicar_titulares,titulares_comunicados_em,prazo_comunicacao,
+                                    (situacao<>'encerrado' AND comunicar_anpd IS NOT FALSE AND anpd_comunicada_em IS NULL AND prazo_comunicacao < current_date) prazo_vencido
+                                    FROM lgpd_incidentes ORDER BY id DESC LIMIT 300""").fetchall())
+
+@app.post("/api/lgpd/incidentes")
+@so_admin
+def lgpd_inc_criar():
+    d = request.get_json(silent=True) or {}
+    tipo, desc = d.get("tipo"), _t(d, "descricao", 4000)
+    if tipo not in INC_TIPOS: return jsonify(erro="Escolha o tipo do incidente."), 400
+    if not desc: return jsonify(erro="Descreva o incidente."), 400
+    conh = parse_data(d.get("conhecimento_em")) if d.get("conhecimento_em") else date.today()
+    ocor = parse_data(d.get("ocorrido_em")) if d.get("ocorrido_em") else None
+    if conh is None: return jsonify(erro="Data de ciência inválida."), 400
+    with conn() as c:
+        pp = c.execute("SELECT pequeno_porte FROM lgpd_config WHERE id=1").fetchone()["pequeno_porte"]
+        prazo = _dias_uteis(conh, 6 if pp else 3)
+        proto = _proto(c, "INC", "lgpd_incidentes_seq")
+        iid = c.execute("""INSERT INTO lgpd_incidentes(protocolo,tipo,descricao,ocorrido_em,conhecimento_em,dados_afetados,titulares_afetados,medidas_adotadas,responsavel_nome,prazo_comunicacao,created_by_nome)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""", (proto, tipo, desc, ocor, conh, _t(d, "dados_afetados", 2000), _int(d.get("titulares_afetados"), 0) or None, _t(d, "medidas_adotadas", 3000),
+                           _t(d, "responsavel_nome", 200) or session["nome"], prazo, session["nome"])).fetchone()["id"]
+        c.execute("INSERT INTO lgpd_incidente_andamentos(incidente_id,acao,nota,por_nome) VALUES(%s,'registrado','Incidente registrado',%s)", (iid, session["nome"]))
+        audit(c, "lgpd_incidente_registrado", "lgpd_incidentes", iid, depois=dict(protocolo=proto, tipo=tipo, prazo_comunicacao=prazo))
+    return jsonify(id=iid, protocolo=proto, prazo_comunicacao=prazo.isoformat()), 201
+
+@app.get("/api/lgpd/incidentes/<int:id>")
+@so_admin
+def lgpd_inc_ver(id):
+    with conn() as c:
+        r = c.execute("SELECT * FROM lgpd_incidentes WHERE id=%s", (id,)).fetchone()
+        if not r: return jsonify(erro="Incidente não encontrado."), 404
+        r["andamentos"] = c.execute("SELECT acao,nota,por_nome,created_at FROM lgpd_incidente_andamentos WHERE incidente_id=%s ORDER BY id", (id,)).fetchall()
+    return jsonify(r)
+
+@app.put("/api/lgpd/incidentes/<int:id>")
+@so_admin
+def lgpd_inc_salvar(id):
+    """Avaliação do incidente: medidas, risco, e a decisão (fundamentada) de comunicar ou não à ANPD e aos titulares. Cada alteração vira andamento."""
+    d = request.get_json(silent=True) or {}
+    tri = lambda k: d.get(k) if isinstance(d.get(k), bool) else None
+    risco, anpd, tit = tri("risco_relevante"), tri("comunicar_anpd"), tri("comunicar_titulares")
+    just = _t(d, "justificativa_decisao", 3000)
+    if (anpd is False or tit is False or risco is False) and not just: return jsonify(erro="Para decidir NÃO comunicar, registre a justificativa."), 400
+    a_dt, t_dt = (parse_data(d.get("anpd_comunicada_em")) if d.get("anpd_comunicada_em") else None), (parse_data(d.get("titulares_comunicados_em")) if d.get("titulares_comunicados_em") else None)
+    sit = d.get("situacao") if d.get("situacao") in ("aberto", "em_analise", "encerrado") else None
+    with conn() as c:
+        ant = c.execute("SELECT * FROM lgpd_incidentes WHERE id=%s FOR UPDATE", (id,)).fetchone()
+        if not ant: return jsonify(erro="Incidente não encontrado."), 404
+        if sit == "encerrado" and (ant["comunicar_anpd"] is None or ant["comunicar_titulares"] is None) and (anpd is None or tit is None):
+            return jsonify(erro="Antes de encerrar, registre a decisão sobre comunicar (ou não) a ANPD e os titulares."), 400
+        c.execute("""UPDATE lgpd_incidentes SET medidas_adotadas=coalesce(%s,medidas_adotadas),avaliacao_risco=coalesce(%s,avaliacao_risco),risco_relevante=coalesce(%s,risco_relevante),
+                     comunicar_anpd=coalesce(%s,comunicar_anpd),comunicar_titulares=coalesce(%s,comunicar_titulares),justificativa_decisao=coalesce(%s,justificativa_decisao),
+                     anpd_comunicada_em=coalesce(%s,anpd_comunicada_em),titulares_comunicados_em=coalesce(%s,titulares_comunicados_em),titulares_afetados=coalesce(%s,titulares_afetados),
+                     dados_afetados=coalesce(%s,dados_afetados),situacao=coalesce(%s,situacao),updated_at=now() WHERE id=%s""",
+                  (_t(d, "medidas_adotadas", 3000), _t(d, "avaliacao_risco", 3000), risco, anpd, tit, just, a_dt, t_dt, _int(d.get("titulares_afetados"), 0) or None, _t(d, "dados_afetados", 2000), sit, id))
+        c.execute("INSERT INTO lgpd_incidente_andamentos(incidente_id,acao,nota,por_nome) VALUES(%s,'avaliacao',%s,%s)",
+                  (id, _t(d, "nota", 2000) or "Avaliação/decisão atualizada", session["nome"]))
+        audit(c, "lgpd_incidente_atualizado", "lgpd_incidentes", id, depois=dict(risco_relevante=risco, comunicar_anpd=anpd, comunicar_titulares=tit, situacao=sit), motivo=just)
+    return jsonify(ok=True)
+
+@app.post("/api/membros/<int:id>/retencao")
+@so_admin
+def membro_retencao(id):
+    """Marcadores administrativos de conservação (arquivado, em revisão, bloqueio administrativo). Não apagam nada."""
+    d = request.get_json(silent=True) or {}
+    est, mot = d.get("estado"), _t(d, "motivo", 500)
+    if est not in ("normal", "arquivado", "em_revisao", "bloqueado_administrativo"): return jsonify(erro="Estado inválido."), 400
+    if est != "normal" and not mot: return jsonify(erro="Informe o motivo."), 400
+    with conn() as c:
+        ant = c.execute("SELECT retencao_estado FROM membros WHERE id=%s", (id,)).fetchone()
+        if not ant: return jsonify(erro="Membro não encontrado."), 404
+        c.execute("UPDATE membros SET retencao_estado=%s,retencao_motivo=%s,retencao_atualizado_em=now(),retencao_por_nome=%s WHERE id=%s", (est, mot, session["nome"], id))
+        audit(c, "membro_retencao_alterada", "membros", id, antes=dict(estado=ant["retencao_estado"]), depois=dict(estado=est), motivo=mot)
+    return jsonify(ok=True)
+
+@app.get("/api/membros/excluidos")
+@so_admin
+def membros_excluidos():
+    with conn() as c:
+        return jsonify(c.execute("SELECT m.id,m.nome,m.excluido_em,g.nome congregacao FROM membros m LEFT JOIN congregacoes g ON g.id=m.congregacao_id WHERE m.excluido_em IS NOT NULL ORDER BY m.excluido_em DESC LIMIT 300").fetchall())
+
+@app.post("/api/membros/<int:id>/restaurar")
+@so_admin
+def membro_restaurar(id):
+    """Restauração autorizada de um cadastro excluído (a exclusão é lógica; nada foi apagado)."""
+    try:
+        with conn() as c:
+            n = c.execute("UPDATE membros SET excluido_em=NULL,updated_at=now() WHERE id=%s AND excluido_em IS NOT NULL", (id,)).rowcount
+            if not n: return jsonify(erro="Cadastro não encontrado ou não está excluído."), 404
+            audit(c, "membro_restaurado", "membros", id, motivo=_t(request.get_json(silent=True) or {}, "motivo", 500))
+    except psycopg.errors.UniqueViolation: return jsonify(erro="Há outro cadastro ativo com o mesmo CPF. Resolva isso antes de restaurar."), 409
+    return jsonify(ok=True)
+
+@app.get("/api/backups")
+@so_admin
+def backups_listar():
+    """Registro das cópias de segurança, verificações e testes de restauração, com aviso se estão em dia."""
+    with conn() as c:
+        rows = c.execute("SELECT id,created_at,tipo,arquivo,tamanho_bytes,sha256,resultado,detalhes,executado_por FROM backups_registro ORDER BY id DESC LIMIT 100").fetchall()
+        u = lambda tp: c.execute("SELECT max(created_at) m FROM backups_registro WHERE tipo=%s AND resultado='sucesso'", (tp,)).fetchone()["m"]
+        ub, ut = u("backup"), u("teste_restauracao")
+        em_dia = lambda x, dias: bool(x) and c.execute("SELECT %s > now() - make_interval(days => %s) ok", (x, dias)).fetchone()["ok"]
+        return jsonify(dict(registros=rows, ultimo_backup=ub, ultimo_teste_restauracao=ut, backup_em_dia=em_dia(ub, 7), teste_em_dia=em_dia(ut, 90)))
+
+@app.get("/api/seguranca/alertas")
+@so_admin
+def alertas_seguranca():
+    """Resumo das últimas 24 h para o secretário monitorar tentativas de acesso indevido (login e Portal do Membro)."""
+    with conn() as c:
+        r = c.execute("""SELECT count(*) FILTER (WHERE operacao='login_falha') falhas_login,
+                                count(*) FILTER (WHERE operacao='conta_bloqueada') bloqueios,
+                                count(*) FILTER (WHERE operacao IN ('login_limitado_ip','portal_entrada_limitada')) origens_limitadas,
+                                count(*) FILTER (WHERE operacao='portal_entrada_falha') portal_falhas,
+                                count(DISTINCT ip) FILTER (WHERE resultado<>'sucesso') origens_com_falha
+                         FROM auditoria WHERE created_at > now() - interval '24 hours'""").fetchone()
+        r["contas_bloqueadas_agora"] = c.execute("SELECT count(*) n FROM usuarios WHERE bloqueado").fetchone()["n"]
+    return jsonify(r)
+
 @app.get("/api/auditoria")
 @so_admin
 def api_auditoria():
@@ -1544,6 +1872,7 @@ def portal_salvar():
     with conn() as c:   # uma transação: a ficha pendente (com a foto) ou nada. O cadastro oficial NÃO é tocado aqui.
         a = c.execute("SELECT * FROM membros WHERE id=%s AND excluido_em IS NULL FOR UPDATE", (g.membro_id,)).fetchone()
         if not a: return jsonify(erro="Cadastro não encontrado."), 404
+        if a["retencao_estado"] == "bloqueado_administrativo": return jsonify(erro="O seu cadastro está temporariamente bloqueado para alterações. Procure a Secretaria."), 423
         er = _erro_cong_portal(c, v["congregacao_id"], a["congregacao_id"])
         if er: return er
         if v["cpf"] and c.execute("SELECT 1 FROM membros WHERE cpf=%s AND id<>%s AND excluido_em IS NULL", (v["cpf"], g.membro_id)).fetchone():
@@ -1590,6 +1919,7 @@ def ficha_detalhe(id):
         if not f: return jsonify(erro="Ficha não encontrada."), 404
         out = {k: f[k] for k in ("id", "tipo", "situacao", "enviada_em", "enviada_por_nome", "membro_id", "decidida_em", "decidida_por_nome", "justificativa", "membro_criado_id")}
         out["campos"] = _campos_ficha(c, f); out["foto_nova"] = f["foto"] is not None; out["remover_foto"] = f["remover_foto"]
+        out["dados"] = f["dados"]   # o que o membro enviou: a Secretaria confere no formulário de membro (administrador apenas)
         audit(c, "portal_ficha_consultada", "portal_fichas", id)   # a ficha traz dados pessoais completos
     return jsonify(out)
 
@@ -1606,7 +1936,10 @@ def ficha_foto(id):
 @app.post("/api/portal/fichas/<int:id>/aprovar")
 @so_admin
 def ficha_aprovar(id):
-    """A Secretaria autoriza: só agora os dados aprovados são aplicados ao cadastro oficial (uma transação). A versão anterior fica guardada."""
+    """A Secretaria autoriza: só agora os dados aprovados são aplicados ao cadastro oficial (uma transação). A versão anterior fica guardada.
+    Se vier o formulário completo (conferido e complementado pela Secretaria: status, cargo, histórico...), ele é o que vale."""
+    corpo = request.get_json(silent=True)
+    if isinstance(corpo, dict) and "nome" in corpo: return _aprovar_com_formulario(id, corpo)
     try:
         with conn() as c:
             f = c.execute("SELECT * FROM portal_fichas WHERE id=%s FOR UPDATE", (id,)).fetchone()
@@ -1649,6 +1982,70 @@ def ficha_aprovar(id):
             audit(c, "portal_ficha_aprovada", "portal_fichas", id, antes=({k: _ver_valor(k, x) for k, x in ant.items()} if ant else None), depois=dif)   # CPF mascarado
     except psycopg.errors.UniqueViolation:
         return jsonify(erro="O CPF desta ficha já está em outro cadastro. Recuse a ficha ou corrija o cadastro existente."), 409
+    return jsonify(ok=True, membro_id=mid)
+
+def _aprovar_com_formulario(id, d):
+    """A ficha abre no formulário de membro; a Secretaria confere, completa (situação, cargo, histórico, como chegou à igreja...) e autoriza.
+    Mesmas validações do cadastro de membro. Tudo numa transação: cadastro, foto, histórico e decisão, ou nada."""
+    if (request.content_length or 0) > 4 * 1024 * 1024: return jsonify(erros=[dict(msg="Os dados enviados são grandes demais.")]), 413
+    v, erros = validar_membro(d)
+    novos, e2 = validar_historico(d.get("historico_novo") or [])
+    erros += e2
+    foto = None
+    if d.get("foto"):
+        foto = validar_foto(d["foto"])
+        if foto[2]: erros.append(foto[2])
+    if erros: return jsonify(erros=[dict(msg=m, campo=v["_campos"].get(m)) for m in erros]), 400
+    try:
+        with conn() as c:
+            f = c.execute("SELECT * FROM portal_fichas WHERE id=%s FOR UPDATE", (id,)).fetchone()
+            if not f: return jsonify(erro="Ficha não encontrada."), 404
+            if f["situacao"] != "pendente": return jsonify(erro="Esta ficha já foi decidida."), 409
+            novo = f["tipo"] == "novo_cadastro"; quem = f["enviada_por_nome"]; dados = f["dados"]
+            a = {} if novo else c.execute("SELECT * FROM membros WHERE id=%s AND excluido_em IS NULL FOR UPDATE", (f["membro_id"],)).fetchone()
+            if a is None: return jsonify(erro="O cadastro oficial deste membro não está mais ativo."), 409
+            if v["congregacao_id"] and not c.execute("SELECT 1 FROM congregacoes WHERE id=%s AND (ativo OR id=%s)", (v["congregacao_id"], a.get("congregacao_id") or 0)).fetchone():
+                return jsonify(erros=[dict(msg="Selecione uma congregação ativa.", campo="congregacao_id")]), 400
+            vals = [v[k] for k in COLS_MEMBRO]
+            if novo:
+                if v["cpf"] and c.execute("SELECT 1 FROM membros WHERE cpf=%s AND excluido_em IS NULL", (v["cpf"],)).fetchone():
+                    return jsonify(erro="Já existe um cadastro com este CPF. Recuse a ficha ou ajuste o cadastro existente."), 409
+                mid = c.execute("INSERT INTO membros(" + ",".join(COLS_MEMBRO) + ",nome_busca) VALUES(" + ",".join(["%s"] * len(COLS_MEMBRO)) + ",f_unaccent(%s)) RETURNING id", vals + [v["nome"]]).fetchone()["id"]
+                ant = None
+            else:
+                mid = f["membro_id"]
+                if v["cpf"] and c.execute("SELECT 1 FROM membros WHERE cpf=%s AND id<>%s AND excluido_em IS NULL", (v["cpf"], mid)).fetchone():
+                    return jsonify(erro="Este CPF já está em outro cadastro."), 409
+                ant = {k: (a[k].isoformat() if hasattr(a[k], "isoformat") else a[k]) for k in PORTAL_EDITAVEIS}
+                c.execute("UPDATE membros SET " + ",".join(k + "=%s" for k in COLS_MEMBRO) + ",nome_busca=f_unaccent(%s),updated_at=now() WHERE id=%s", vals + [v["nome"], mid])
+                if "nome" in v and v["nome"] != a["nome"]: c.execute("UPDATE usuarios SET nome=%s,updated_at=now() WHERE membro_id=%s", (v["nome"], mid))
+            # foto: a da Secretaria (se trocou) > a enviada pelo membro > remoção pedida; "foto_remover" = fica sem foto
+            foto_dif = None
+            if foto and not foto[2]:
+                c.execute("INSERT INTO membro_foto(membro_id,imagem,tipo,tamanho) VALUES(%s,%s,%s,%s) ON CONFLICT(membro_id) DO UPDATE SET imagem=EXCLUDED.imagem,tipo=EXCLUDED.tipo,tamanho=EXCLUDED.tamanho,atualizado_em=now()", (mid, foto[0], foto[1], len(foto[0]))); foto_dif = "Nova foto"
+            elif d.get("foto_remover") is True:
+                if c.execute("DELETE FROM membro_foto WHERE membro_id=%s", (mid,)).rowcount: foto_dif = "Foto removida"
+            elif f["foto"]:
+                c.execute("INSERT INTO membro_foto(membro_id,imagem,tipo,tamanho) VALUES(%s,%s,%s,%s) ON CONFLICT(membro_id) DO UPDATE SET imagem=EXCLUDED.imagem,tipo=EXCLUDED.tipo,tamanho=EXCLUDED.tamanho,atualizado_em=now()", (mid, f["foto"], f["foto_tipo"], len(f["foto"]))); foto_dif = "Nova foto enviada pelo membro"
+            elif f["remover_foto"]:
+                if c.execute("DELETE FROM membro_foto WHERE membro_id=%s", (mid,)).rowcount: foto_dif = "Foto removida a pedido do membro"
+            # o que o MEMBRO enviou (registro das alterações feitas pelo próprio membro) e o que foi APLICADO (auditoria)
+            prop = {k: dict(antes=_ver_valor(k, a.get(k)), depois=_ver_valor(k, dados.get(k))) for k in PORTAL_EDITAVEIS if (novo and dados.get(k) not in (None, "", False)) or (not novo and _norm(a.get(k)) != _norm(dados.get(k)))}
+            _dif_cong(c, prop)
+            if foto_dif: prop["foto"] = dict(antes=None, depois=foto_dif)
+            aplic = {k: dict(antes=_ver_valor(k, a.get(k)), depois=_ver_valor(k, v[k])) for k in COLS_MEMBRO if _norm(a.get(k)) != _norm(v[k])}
+            if prop: c.execute("INSERT INTO membro_alteracoes(membro_id,usuario_id,usuario_nome,campos) VALUES(%s,%s,%s,%s)", (mid, f["enviada_por_usuario_id"], quem, Jsonb(prop)))
+            origem = (f"Cadastro criado pelo próprio membro no Portal do Membro e conferido e aprovado por {session['nome']}." if novo else
+                      f"Atualização cadastral feita pelo próprio membro no Portal do Membro, conferida e aprovada por {session['nome']}." + (" Campos alterados: " + ", ".join(PORTAL_ROTULOS.get(k, "Foto") for k in prop) + "." if prop else ""))
+            c.execute("INSERT INTO historico_membro(membro_id,data,secretario_id,secretario_nome,descricao) VALUES(%s,%s,NULL,%s,%s)", (mid, date.today(), quem + " (membro, via portal)", origem))
+            for dt, desc in novos:   # histórico que a Secretaria acrescentou ao conferir (autor = usuário logado)
+                c.execute("INSERT INTO historico_membro(membro_id,data,secretario_id,secretario_nome,descricao) VALUES(%s,%s,%s,%s,%s)", (mid, dt, session["uid"], session["nome"], desc))
+            if novos: aplic["historico_novo"] = dict(antes=None, depois=f"{len(novos)} registro(s) acrescentado(s) pela Secretaria")
+            c.execute("UPDATE portal_fichas SET situacao='aprovada',decidida_em=now(),decidida_por=%s,decidida_por_nome=%s,dados_anteriores=%s,membro_criado_id=%s WHERE id=%s",
+                      (session["uid"], session["nome"], Jsonb(ant) if ant is not None else None, mid if novo else None, id))
+            audit(c, "portal_ficha_aprovada", "portal_fichas", id, antes=({k: _ver_valor(k, x) for k, x in ant.items()} if ant else None), depois=aplic)
+    except psycopg.errors.UniqueViolation:
+        return jsonify(erros=[dict(msg="Já existe um membro cadastrado com este CPF.")]), 400
     return jsonify(ok=True, membro_id=mid)
 
 @app.post("/api/portal/fichas/<int:id>/recusar")
@@ -1735,7 +2132,7 @@ def nova_senha_portal():
         return jsonify(_estado_portal(c))
 
 # ----- entrada do membro (pública: só mostra o formulário ou o aviso; nada do cadastro antes de conferir tudo)
-FALHAS_MAX, FALHAS_JANELA = 20, "15 minutes"   # tentativa e erro: 20 falhas em 15 min travam a entrada de todos por alguns minutos
+FALHAS_MAX, FALHAS_JANELA, FALHAS_GLOBAL_MAX = 5, "15 minutes", 50   # 5 falhas em 15 min POR ORIGEM (IP) travam a entrada daquela origem; 50 no total é um freio geral (ataque de muitas origens)
 
 @app.route("/membro", methods=["GET", "POST"])
 def membro_entrada():
@@ -1749,10 +2146,13 @@ def membro_entrada():
         elif request.method == "POST":
             f = request.form; cod = re.sub(r"\s", "", f.get("codigo", "")); cpfd = re.sub(r"\D", "", f.get("cpf", "")); novo = f.get("acao") == "novo"
             ctx["f"] = dict(cpf=f.get("cpf", "")[:20])
-            if c.execute("SELECT count(*) n FROM portal_falhas WHERE created_at > now() - %s::interval", (FALHAS_JANELA,)).fetchone()["n"] >= FALHAS_MAX:
+            ip = _ip()
+            if (c.execute("SELECT count(*) n FROM portal_falhas WHERE ip=%s AND created_at > now() - %s::interval", (ip, FALHAS_JANELA)).fetchone()["n"] >= FALHAS_MAX
+                    or c.execute("SELECT count(*) n FROM portal_falhas WHERE created_at > now() - %s::interval", (FALHAS_JANELA,)).fetchone()["n"] >= FALHAS_GLOBAL_MAX):
+                audit(c, "portal_entrada_limitada", "portal_config", 1, resultado="negado", motivo="Limite de tentativas da origem atingido", usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
                 ctx["msg"] = "Muitas tentativas erradas. Aguarde alguns minutos e tente novamente, ou fale com o secretário."; status = 429
             elif not re.fullmatch(r"\d{8}", cod) or not secrets.compare_digest(cod, cf["codigo"]):
-                c.execute("INSERT INTO portal_falhas DEFAULT VALUES"); audit(c, "portal_entrada_falha", "portal_config", 1, resultado="falha", motivo="Senha do portal incorreta", usuario_id=None, usuario_nome=None, perfil="membro (senha única)"); ctx["msg"] = "Senha do portal incorreta. Confira os 8 dígitos."; ctx["campo"] = "codigo"; status = 400
+                c.execute("INSERT INTO portal_falhas(ip) VALUES(%s)", (ip,)); audit(c, "portal_entrada_falha", "portal_config", 1, resultado="falha", motivo="Senha do portal incorreta", usuario_id=None, usuario_nome=None, perfil="membro (senha única)"); ctx["msg"] = "Senha do portal incorreta. Confira os 8 dígitos."; ctx["campo"] = "codigo"; status = 400
             elif novo:   # senha certa + "quero me cadastrar": abre o formulário em branco (nada é gravado até ele enviar)
                 _abrir_sessao_portal(dict(m=None, v=cf["versao"]))
                 audit(c, "portal_entrada_cadastro_novo", "portal_config", 1, usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
@@ -1765,7 +2165,7 @@ def membro_entrada():
                     _abrir_sessao_portal(dict(m=m["id"], v=cf["versao"]))
                     audit(c, "portal_entrada", "membros", m["id"], usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
                     return redirect("/portal")
-                c.execute("INSERT INTO portal_falhas DEFAULT VALUES"); audit(c, "portal_entrada_falha", "portal_config", 1, resultado="falha", motivo="CPF não encontrado", usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
+                c.execute("INSERT INTO portal_falhas(ip) VALUES(%s)", (ip,)); audit(c, "portal_entrada_falha", "portal_config", 1, resultado="falha", motivo="CPF não encontrado", usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
                 ctx["msg"] = "Não encontramos esse CPF no cadastro. Confira o número. Se você ainda não tem cadastro, use “Quero fazer o meu cadastro”; se não tem CPF, fale com o secretário."; ctx["campo"] = "cpf"; status = 400
     return render_template("membro.html", **ctx), status
 
@@ -2137,6 +2537,99 @@ def trocar_senha():
         if n: audit(c, "senha_alterada_servidor", "usuarios", LOGIN, motivo="Comando técnico no servidor", usuario_id=None, usuario_nome="Procedimento técnico (servidor)", perfil="admin")
     print("Senha do admin alterada." if n else "Usuário admin não encontrado. Rode: python app.py migrate")
 
+# ---------------------------------------------------------------- BACKUP, RESTAURAÇÃO E INTEGRIDADE (linha de comando)
+# O backup é feito NO SERVIDOR/computador da instituição (nunca por download pelo navegador: ele contém todos os dados e os hashes de senha).
+BACKUP_DIR = os.environ.get("BACKUP_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "copias_banco")
+
+def pg_env(url):
+    """Converte a URL do banco em variáveis PG*: a senha não aparece na lista de processos do sistema."""
+    d = psycopg.conninfo.conninfo_to_dict(url)
+    m = dict(host="PGHOST", port="PGPORT", dbname="PGDATABASE", user="PGUSER", password="PGPASSWORD", sslmode="PGSSLMODE")
+    env = dict(os.environ)
+    for k, v in m.items():
+        if d.get(k): env[v] = str(d[k])
+    return env, d.get("dbname")
+
+def _sha256_arquivo(caminho):
+    h = hashlib.sha256()
+    with open(caminho, "rb") as f:
+        for b in iter(lambda: f.read(1024 * 1024), b""): h.update(b)
+    return h.hexdigest()
+
+def _ferramenta(nome):
+    exe = os.environ.get(nome.upper()) or shutil.which(nome)
+    if not exe: sys.exit(f"Ferramenta '{nome}' não encontrada. Instale o cliente do PostgreSQL ou defina {nome.upper()} no .env com o caminho completo.")
+    return exe
+
+def _reg_backup(tipo, resultado, arquivo=None, tamanho=None, sha=None, detalhes=None):
+    with conn() as c:
+        c.execute("INSERT INTO backups_registro(tipo,arquivo,tamanho_bytes,sha256,resultado,detalhes,executado_por) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+                  (tipo, arquivo, tamanho, sha, resultado, (detalhes or "")[:2000] or None, "linha de comando (servidor)"))
+
+def backup_cli():
+    """Cópia completa do banco (inclui fotos e todo o histórico), com SHA-256, permissão restrita e registro. Não apaga cópias antigas."""
+    pg_dump = _ferramenta("pg_dump")
+    os.makedirs(BACKUP_DIR, mode=0o700, exist_ok=True)
+    env, nome = pg_env(os.environ.get("DATABASE_URL_DIRECT") or DB)
+    arq = os.path.join(BACKUP_DIR, f"secretaria_{datetime.now():%Y%m%d_%H%M%S}.dump")
+    r = subprocess.run([pg_dump, "--format=custom", "--no-owner", "--file", arq], env=env, capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(arq):
+        _reg_backup("backup", "falha", detalhes=(r.stderr or "pg_dump falhou")[:500]); sys.exit("Backup FALHOU: " + (r.stderr or "").strip()[:300])
+    try: os.chmod(arq, 0o600)
+    except OSError: pass
+    sha, tam = _sha256_arquivo(arq), os.path.getsize(arq)
+    with open(arq + ".sha256", "w") as f: f.write(f"{sha}  {os.path.basename(arq)}\n")
+    _reg_backup("backup", "sucesso", os.path.basename(arq), tam, sha)
+    print(f"Backup criado: {arq}\nTamanho: {tam} bytes | SHA-256: {sha}\nGuarde uma cópia FORA deste computador, em local protegido (disco criptografado). Teste a restauração: python app.py testar-restauracao \"{arq}\"")
+
+def verificar_backup_cli(arq):
+    """Confere se o arquivo não foi alterado (SHA-256 gravado no backup) e se é legível pelo pg_restore."""
+    if not arq or not os.path.exists(arq): sys.exit("Uso: python app.py verificar-backup <arquivo.dump>")
+    esperado = None
+    if os.path.exists(arq + ".sha256"): esperado = open(arq + ".sha256").read().split()[0]
+    sha, tam = _sha256_arquivo(arq), os.path.getsize(arq)
+    lista = subprocess.run([_ferramenta("pg_restore"), "--list", arq], capture_output=True, text=True)
+    ok = bool(esperado) and esperado == sha and lista.returncode == 0
+    det = "íntegro" if ok else ("sem arquivo .sha256 de referência" if not esperado else "SHA-256 diferente do registrado (arquivo alterado ou corrompido)" if esperado != sha else "pg_restore não conseguiu ler o arquivo")
+    _reg_backup("verificacao", "sucesso" if ok else "falha", os.path.basename(arq), tam, sha, det)
+    print(("OK: " if ok else "FALHA: ") + det); return ok
+
+TABELAS_TESTE = ("membros", "usuarios", "auditoria", "historico_membro", "membro_foto", "portal_fichas", "lgpd_solicitacoes", "lgpd_incidentes", "ocorrencias")
+
+def testar_restauracao_cli(arq):
+    """Restaura o backup em um banco SEPARADO de teste (nome termina em _restore_test; nunca o de produção) e confere o resultado."""
+    if not arq or not os.path.exists(arq): sys.exit("Uso: python app.py testar-restauracao <arquivo.dump>")
+    url = os.environ.get("RESTORE_TEST_DATABASE_URL", "")
+    env, nome = pg_env(url) if url else ({}, None)
+    if not nome or not nome.endswith("_restore_test"): sys.exit("Defina RESTORE_TEST_DATABASE_URL no .env apontando para um banco separado cujo nome termine em _restore_test (ex.: secretaria_restore_test).")
+    if nome == psycopg.conninfo.conninfo_to_dict(DB).get("dbname"): sys.exit("O banco de teste não pode ser o de produção.")
+    pg_restore = _ferramenta("pg_restore"); det, ok = [], False
+    try:
+        with psycopg.connect(url, autocommit=True) as t: t.execute("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public")
+        r = subprocess.run([pg_restore, "--no-owner", "--exit-on-error", "--dbname", nome, arq], env=env, capture_output=True, text=True)
+        if r.returncode != 0: det.append("pg_restore falhou: " + (r.stderr or "").strip()[:300])
+        else:
+            with psycopg.connect(url, row_factory=dict_row) as t:
+                cont = {tb: t.execute(f"SELECT count(*) n FROM {tb}").fetchone()["n"] for tb in TABELAS_TESTE}
+                gat = t.execute("SELECT count(*) n FROM pg_trigger WHERE tgname ~ '^tg_.*_(sem_exclusao|imutavel)$'").fetchone()["n"]
+                mig = t.execute("SELECT count(*) n FROM schema_migrations").fetchone()["n"]
+                ruim = t.execute("SELECT count(*) n FROM membro_foto WHERE sha256 IS DISTINCT FROM encode(sha256(imagem),'hex')").fetchone()["n"]
+            det.append("registros: " + ", ".join(f"{k}={v}" for k, v in cont.items())); det.append(f"gatilhos de proteção: {gat}; migrations: {mig}; fotos com hash divergente: {ruim}")
+            ok = cont["usuarios"] > 0 and gat >= 8 and ruim == 0
+            if not ok: det.append("conferência reprovada (sem usuários, gatilhos de proteção ausentes ou foto alterada)")
+    except Exception as e: det.append("erro: " + str(e).splitlines()[0][:300])
+    _reg_backup("teste_restauracao", "sucesso" if ok else "falha", os.path.basename(arq), os.path.getsize(arq), _sha256_arquivo(arq), " | ".join(det))
+    print(("RESTAURAÇÃO TESTADA COM SUCESSO\n" if ok else "RESTAURAÇÃO FALHOU\n") + "\n".join(det)); return ok
+
+def verificar_integridade_cli():
+    """Recalcula o SHA-256 de todas as fotos (atuais e versões) e compara com o valor gravado quando foram salvas."""
+    with conn() as c:
+        ruins = [f"foto do membro {r['membro_id']}" for r in c.execute("SELECT membro_id FROM membro_foto WHERE sha256 IS DISTINCT FROM encode(sha256(imagem),'hex')")]
+        ruins += [f"versão {r['id']} da foto do membro {r['membro_id']}" for r in c.execute("SELECT id,membro_id FROM membro_foto_versoes WHERE sha256 IS NOT NULL AND sha256 <> encode(sha256(imagem),'hex')")]
+        n = c.execute("SELECT (SELECT count(*) FROM membro_foto)+(SELECT count(*) FROM membro_foto_versoes) n").fetchone()["n"]
+    _reg_backup("verificacao_integridade", "falha" if ruins else "sucesso", detalhes=f"{n} arquivo(s) conferido(s)" + (("; ALTERADOS: " + ", ".join(ruins)) if ruins else ""))
+    print(f"{n} arquivo(s) conferido(s). " + ("ATENÇÃO, alterados: " + ", ".join(ruins) if ruins else "Todos íntegros.")); return not ruins
+
 def desbloquear_cli(login):
     """Recuperação excepcional (a única conta administradora bloqueada). Exige acesso ao servidor e à DATABASE_URL; fica na auditoria."""
     if not login: sys.exit("Uso: python app.py desbloquear <login>")
@@ -2168,6 +2661,10 @@ if __name__ == "__main__":
             trocar_senha()
         elif cmd == "desbloquear":
             desbloquear_cli(sys.argv[2] if len(sys.argv) > 2 else "")
+        elif cmd == "backup": backup_cli()
+        elif cmd == "verificar-backup": sys.exit(0 if verificar_backup_cli(sys.argv[2] if len(sys.argv) > 2 else "") else 1)
+        elif cmd == "testar-restauracao": sys.exit(0 if testar_restauracao_cli(sys.argv[2] if len(sys.argv) > 2 else "") else 1)
+        elif cmd == "verificar-integridade": sys.exit(0 if verificar_integridade_cli() else 1)
         else:
             pend, ext = pendentes()
             falta = {"unaccent", "pg_trgm"} - ext

@@ -37,10 +37,12 @@ def call(client, path, body=None, m=None, csrf=True):
     return s, r
 def entrar(login, senha):
     c = A.app.test_client(); c.get("/login"); c.post("/login", data={"login": login, "senha": senha, "csrf": tok(c)}); c.get("/"); return c
+_ipn = [0]; IP_FIXO = [False]   # cada tentativa vem de uma origem diferente (o limite agora é por IP), exceto no teste do limite
 def membro_tenta(codigo, cpfv, client=None, acao="atualizar"):
     """Navegador do membro: abre /membro (gera o token) e envia o formulário (senha do portal + CPF, ou 'quero me cadastrar')."""
-    c = client or A.app.test_client(); c.get("/membro")
-    r = c.post("/membro", data={"codigo": codigo, "cpf": cpfv, "acao": acao, "csrf": tok(c)})
+    _ipn[0] += 1; eb = {"REMOTE_ADDR": "127.0.0.1" if IP_FIXO[0] else f"10.77.{_ipn[0] // 250}.{_ipn[0] % 250 + 1}"}
+    c = client or A.app.test_client(); c.get("/membro", environ_base=eb)
+    r = c.post("/membro", data={"codigo": codigo, "cpf": cpfv, "acao": acao, "csrf": tok(c)}, environ_base=eb)
     return c, r
 def cpf(n9):
     d = [int(x) for x in n9]
@@ -189,6 +191,18 @@ s, eu = call(nc, "/api/portal/meu-cadastro"); t("a sessão do cadastro novo cont
 s, r = call(nc, "/api/portal/meu-cadastro", dict(novo, logradouro="Rua C"), "PUT")
 t("novo envio com o CPF que agora existe é recusado (não cria outro)", s == 400 and db("SELECT count(*) FROM membros")[0][0] == membros0 + 1)
 c, r = membro_tenta(cod, fmt(cpf("123456789"))); t("o novo membro entra depois pelo CPF", r.status_code == 302 and call(c, "/api/portal/meu-cadastro")[1]["nome"] == "Lucas Almeida Rocha")
+# --- ficha aberta no formulário de membro: a Secretaria confere, completa e autoriza (novo cadastro)
+nc3, r = membro_tenta(cod, "", acao="novo")
+novo3 = dict(novo, nome="Outra Pessoa Form", cpf=fmt(cpf("246813579")), status_membresia="Membro", cargo="")
+s, r = call(nc3, "/api/portal/meu-cadastro", novo3, "PUT"); fid3 = db("SELECT max(id) FROM portal_fichas WHERE situacao='pendente'")[0][0]
+t("ficha (novo cadastro) com o formulário da Secretaria incompleto: 400, nada aplicado e a ficha segue pendente", s == 200 and call(adm, f"/api/portal/fichas/{fid3}/aprovar", dict(novo3, nome="", status="Ativo"))[0] == 400
+  and db("SELECT count(*) FROM membros")[0][0] == membros0 + 1 and db("SELECT situacao FROM portal_fichas WHERE id=%s", (fid3,))[0][0] == "pendente")
+s, r = call(adm, f"/api/portal/fichas/{fid3}/aprovar", dict(novo3, status="Ativo", status_membresia="Congregado", cargo="", historico_novo=[{"data": "2026-11-20", "descricao": "Veio à igreja por convite de um irmão"}]))
+mid3 = r.get("membro_id")
+t("a Secretaria completa (situação da membresia) e autoriza: o cadastro nasce com o que ela informou", s == 200 and db("SELECT status,status_membresia,cargo FROM membros WHERE id=%s", (mid3,))[0] == ("Ativo", "Congregado", None))
+t("histórico: registro 'via portal' e o que a Secretaria acrescentou ao conferir", sorted(x[0] is None for x in db("SELECT secretario_id FROM historico_membro WHERE membro_id=%s", (mid3,))) == [False, True]
+  and db("SELECT count(*) FROM historico_membro WHERE membro_id=%s AND descricao LIKE 'Veio à igreja%%'", (mid3,))[0][0] == 1)
+t("a ficha fica aprovada e ligada ao cadastro criado", db("SELECT situacao,membro_criado_id,decidida_por_nome FROM portal_fichas WHERE id=%s", (fid3,))[0] == ("aprovada", mid3, "Administrador") and call(adm, f"/api/portal/fichas/{fid3}/aprovar", dict(novo3, status="Ativo", status_membresia="Membro"))[0] == 409)
 
 # ---------- 7c. Secretário e portal no MESMO navegador: atualizar a página (F5) deixa cada tela onde estava
 mesmo = A.app.test_client(); mesmo.get("/login"); mesmo.post("/login", data={"login": "admin", "senha": "senha-de-teste-123", "csrf": tok(mesmo)})
@@ -238,6 +252,7 @@ t("senha anterior (de antes de desativar) não vale mais", membro_tenta(cod2, cp
 t("(legado) conta individual volta a entrar com a chave ligada", (lambda c_: (c_.get("/login"), c_.post("/login", data={"login": ac["login"], "senha": ac["senha"], "csrf": tok(c_)}).status_code)[1])(A.app.test_client()) == 302)
 
 # ---------- 11. trava de tentativa e erro
+IP_FIXO[0] = True   # o limite vale por origem: aqui todas as tentativas vêm do mesmo IP
 with psycopg.connect(url) as cn: cn.execute("DELETE FROM portal_falhas")
 errados = [membro_tenta("99999999" if cod3 != "99999999" else "88888888", cpf("111444777"))[1].status_code for _ in range(A.FALHAS_MAX)]
 t(f"{A.FALHAS_MAX} tentativas erradas seguidas são recusadas (400)", all(x == 400 for x in errados))

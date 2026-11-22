@@ -111,7 +111,7 @@ main.pt::after{display:none}
 <section id="ptform" aria-labelledby="h-pt">
   <div class="pt-hero"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-user"/></svg></span>
     <div><h1 id="h-pt">{% if novo %}Faça o seu cadastro{% else %}Olá, {{ primeiro_nome }}!{% endif %}</h1>
-      <p>{% if novo %}Preencha os seus dados nas três seções abaixo e toque em <b>Enviar atualização</b>. A secretaria vai conferir as informações antes de criar o seu cadastro.{% else %}Este é o seu espaço para manter o cadastro da igreja atualizado. Confira seus dados, corrija o que for preciso nas três seções abaixo e toque em <b>Enviar atualização</b>.{% endif %}</p></div></div>
+      <p>{% if novo %}Preencha os seus dados nas três seções abaixo e toque em <b>Enviar meus dados</b>. A secretaria vai conferir as informações antes de criar o seu cadastro.{% else %}Este é o seu espaço para manter o cadastro da igreja atualizado. Confira seus dados, corrija o que for preciso nas três seções abaixo e toque em <b>Enviar atualização</b>.{% endif %}</p></div></div>
 
   <div class="mf-tabs" role="tablist" aria-label="Seções do cadastro">
     <button type="button" role="tab" id="ptt1" data-t="1" aria-selected="true" aria-controls="ptp1"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>Dados Pessoais</span></button>
@@ -154,16 +154,16 @@ main.pt::after{display:none}
     <div class="pt-nota"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span>O <b>Status da membresia</b> e as demais informações oficiais são mantidos pela secretaria e não podem ser alterados aqui. Se algo estiver incorreto, procure a secretaria.</span></div></div>
 
   <div class="card pt-bar"><div id="pte" class="alert" role="alert"></div>
-    <div class="pt-bt"><button type="button" id="ptsairb" onclick="location='{{ sair }}'"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg>Sair do sistema</button><span class="sp"></span><button type="button" class="p" id="ptenviar"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Enviar atualização</button></div></div>
+    <div class="pt-bt"><button type="button" id="ptsairb" onclick="location='{{ sair }}'"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg>Sair do sistema</button><span class="sp"></span><button type="button" class="p" id="ptenviar"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>{% if novo %}Enviar meus dados{% else %}Enviar atualização{% endif %}</button></div></div>
 </section>
 
 <!-- ===== Confirmação (só aparece depois que o servidor confirma o salvamento) ===== -->
 <section id="ptok" hidden aria-labelledby="h-ok"><div class="card pt-ok" role="status">
   <div class="big"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></div>
   <h2 id="h-ok" tabindex="-1">Cadastro enviado com sucesso!</h2>
-  <p>Seus dados foram <b>enviados e aguardam a conferência da Secretaria</b>. O cadastro oficial só será alterado depois da aprovação, e você poderá acompanhar o resultado aqui no portal.</p>
+  {% if novo %}<p>Seus dados foram <b>enviados e aguardam a conferência da secretaria</b>.</p>{% else %}<p>Seus dados foram <b>enviados e aguardam a conferência da Secretaria</b>. O cadastro oficial só será alterado depois da aprovação, e você poderá acompanhar o resultado aqui no portal.</p>{% endif %}
   <p><b>Obrigado por ajudar a manter o cadastro da igreja atualizado!</b></p>
-  <div class="acts"><button type="button" class="p" id="ptnovo"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Novo preenchimento</button><button type="button" id="ptsair"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg>Sair do sistema</button></div></div></section>
+  <div class="acts">{% if not novo %}<button type="button" class="p" id="ptnovo"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Novo preenchimento</button>{% endif %}<button type="button" id="ptsair"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg>Sair do sistema</button></div></div></section>
 </div>
 {% endif %}
 </main>
@@ -323,7 +323,7 @@ async function enviar(){clearErr(pt);$('#pte').textContent='';marcaAbas();
 $('#ptenviar').onclick=enviar;
 function sucesso(){if(P.foto){URL.revokeObjectURL(P.foto.url)}P.foto=null;P.fotoRem=false;P.temFoto=false;P.dirty=false;preenche(null);fotoVer();fotoMsg('');tab(1);
  $('#ptform').hidden=true;$('#ptok').hidden=false;scrollTo(0,0);$('#h-ok').focus({preventScroll:true})}
-$('#ptnovo').onclick=()=>{$('#ptok').hidden=true;$('#ptform').hidden=false;tab(1);scrollTo(0,0);foco(K('nome'))};   /* mesmo membro: o servidor usa sempre a conta autenticada */
+if($('#ptnovo'))$('#ptnovo').onclick=()=>{$('#ptok').hidden=true;$('#ptform').hidden=false;tab(1);scrollTo(0,0);foco(K('nome'))};   /* mesmo membro: o servidor usa sempre a conta autenticada */
 $('#ptsair').onclick=()=>{location='{{ sair }}'};
 carrega();
 {% endif %}

@@ -156,3 +156,28 @@ Como funciona a segurança:
   ou **recusa** (justificativa obrigatória). O membro acompanha a situação e o motivo no próprio portal.
 - Fichas aprovadas, recusadas e substituídas nunca são apagadas nem alteradas (o banco impede).
 - Um novo envio do mesmo membro substitui a ficha pendente anterior (que continua guardada).
+- **Conferir** abre a ficha no próprio **formulário de membro**: os campos alterados pelo membro aparecem destacados e a Secretaria completa o que só ela informa
+  (situação da membresia, cargo, como o membro chegou à igreja, histórico, observações). Depois escolhe **Autorizar e aplicar ao cadastro** ou **Recusar ficha** (justificativa obrigatória).
+  O histórico fica com dois registros: o do envio pelo membro (via portal) e o que a Secretaria acrescentou ao conferir.
+- No portal, quem escolhe “quero fazer meu cadastro” vê o botão **Enviar meus dados** e a confirmação sem promessa de acompanhamento; quem entra com o CPF continua vendo **Enviar atualização** e o acompanhamento.
+
+## LGPD: direitos dos titulares, retenção e incidentes (etapa 7)
+
+Tela **LGPD** (somente administrador), migrations `020_portal_falhas_origem` e `021_lgpd`:
+- **Finalidades e bases legais:** o sistema lista o que trata e por quê, mas as bases legais nascem como **proposta a avaliar**. A instituição escolhe e justifica cada uma
+  (o consentimento não é presumido) e valida, com assessoria jurídica/encarregado. As hipóteses listadas são candidatas, não parecer jurídico.
+- **Direitos do art. 18:** cada solicitação tem protocolo (SOL-AAAA-NNNNN), prazo de referência de 15 dias (art. 19, II), responsável, andamentos imutáveis e decisão fundamentada.
+  A cópia dos dados do titular (JSON) só sai após conferir a identidade e fica na auditoria. **Nada é eliminado automaticamente**: anonimização/eliminação, quando cabíveis,
+  são executadas por procedimento técnico autorizado e descritas na decisão.
+- **Conservação:** categorias de dados com prazo **“a definir”** (nenhum prazo foi inventado). Marcadores por cadastro: arquivado, em revisão e **bloqueio administrativo**
+  (o membro não altera o cadastro pelo portal enquanto estiver bloqueado). Cadastros excluídos (exclusão lógica) podem ser **restaurados** com registro.
+- **Incidentes:** registro com protocolo (INC-AAAA-NNNNN), data de ciência, prazo de comunicação de 3 dias úteis (Res. CD/ANPD 15/2024; o cálculo ignora feriados e dobra para agente de
+  pequeno porte, decisão da instituição), avaliação de risco e decisão documentada de comunicar ou não a ANPD e os titulares. Todo incidente permanece registrado (mínimo de 5 anos).
+- **Portal do Membro:** 5 tentativas erradas por origem (IP) em 15 minutos; o secretário acompanha os alertas na tela **Auditoria**.
+
+## Backup, integridade e testes gerais (etapas 8 e 9)
+
+- **Backup:** `python app.py backup` (ou `backup_banco.bat`), `verificar-backup`, `testar-restauracao`, `verificar-integridade`. Procedimento completo em `docs/BACKUP_E_RESTAURACAO.md`;
+  acesso restrito do aplicativo ao banco em `docs/ROLE_APLICACAO.sql`. Registro das operações: tela LGPD → Backup (migration 022).
+- **Senhas:** Argon2id (instale `argon2-cffi`: `pip install -r requirements.txt`); hashes antigos são atualizados no próximo login.
+- **Testes:** `python rodar_testes.py` executa todos os arquivos `test_*.py` (use um banco de teste `..._test`). Mapa pedido x implementação x teste: `docs/CONFORMIDADE_LGPD.md`.

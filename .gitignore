@@ -5,3 +5,8 @@ __pycache__/
 *.dump
 *.log
 .pytest_cache/
+
+# cópias de segurança do banco (contêm dados pessoais): nunca versionar
+copias_banco/
+*.dump
+*.dump.sha256

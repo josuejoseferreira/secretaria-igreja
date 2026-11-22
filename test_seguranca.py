@@ -208,6 +208,125 @@ t("   alteração e histórico do membro registrados, e a decisão na auditoria"
   and db("SELECT count(*) FROM auditoria WHERE operacao IN ('portal_ficha_enviada','portal_ficha_recusada','portal_ficha_aprovada')")[0][0] >= 5)
 t("   o CPF não aparece em claro na auditoria", db("SELECT count(*) FROM auditoria WHERE coalesce(depois::text,'')||coalesce(antes::text,'') LIKE '%%111.444.777%%'")[0][0] == 0)
 
+# ---------- Portal do Membro: 5 tentativas erradas por origem + monitoramento pelo secretário
+cod = call(adm, "/api/config/portal-membro")[1]["codigo"]
+errada = "00000000" if cod != "00000000" else "11111111"
+def portal_tenta(codigo, ip, cpfv="52998224725"):
+    c = A.app.test_client(); eb = {"REMOTE_ADDR": ip}; c.get("/membro", environ_base=eb)
+    return c.post("/membro", data={"codigo": codigo, "cpf": cpfv, "acao": "atualizar", "csrf": tok(c)}, environ_base=eb)
+t("   Portal: 5 tentativas erradas da mesma origem são recusadas (400)", all(portal_tenta(errada, "10.11.0.1").status_code == 400 for _ in range(5)))
+t("   Portal: a 6ª tentativa dessa origem, mesmo com a chave certa, é travada (429)", portal_tenta(cod, "10.11.0.1").status_code == 429)
+t("   Portal: outra origem não é afetada", portal_tenta(cod, "10.11.0.2").status_code != 429)
+t("   Portal: tentativas erradas e o travamento ficam na auditoria", db("SELECT count(*) FROM auditoria WHERE operacao='portal_entrada_falha'")[0][0] >= 5 and db("SELECT count(*) FROM auditoria WHERE operacao='portal_entrada_limitada'")[0][0] >= 1)
+al = call(adm, "/api/seguranca/alertas")
+t("   Alertas do secretário: resumo das últimas 24 h (admin vê; usuário comum não)", al[0] == 200 and al[1]["portal_falhas"] >= 5 and al[1]["bloqueios"] >= 1 and al[1]["origens_limitadas"] >= 1 and "contas_bloqueadas_agora" in al[1]
+  and call(tentar("maria", "nova-senha-maria-2", "10.11.1.1")[0], "/api/seguranca/alertas")[0] == 403)
+
+# ---------- Etapa 7: LGPD (finalidades, direitos dos titulares, retenção, incidentes)
+from datetime import date, timedelta
+usr = tentar("maria", "nova-senha-maria-2", "10.12.0.1")[0]
+t("   LGPD: só administrador acessa (usuário comum 403)", all(call(usr, u)[0] == 403 for u in ("/api/lgpd/finalidades", "/api/lgpd/solicitacoes", "/api/lgpd/incidentes", "/api/lgpd/retencao", "/api/lgpd/config", "/api/membros/excluidos")))
+fin = call(adm, "/api/lgpd/finalidades")[1]
+t("   finalidades mapeadas nascem como PROPOSTA, sem base legal escolhida pelo sistema", len(fin) >= 8 and all(f["status"] == "proposta" and f["base_legal"] is None for f in fin) and any(f["sensivel"] for f in fin))
+t("   validar finalidade exige base legal e justificativa (400)", call(adm, f"/api/lgpd/finalidades/{fin[0]['id']}", {"status": "validada"}, "PUT")[0] == 400)
+t("   validação registra quem validou e a justificativa", call(adm, f"/api/lgpd/finalidades/{fin[0]['id']}", {"base_legal": "Base escolhida pela instituição", "justificativa": "Justificativa de teste", "status": "validada"}, "PUT")[0] == 200
+  and db("SELECT status,validada_por_nome FROM lgpd_finalidades WHERE id=%s", (fin[0]["id"],))[0] == ("validada", "Administrador"))
+ret = call(adm, "/api/lgpd/retencao")[1]
+t("   retenção: nenhum prazo inventado (só o registro de incidentes tem mínimo de 5 anos)", len(ret) >= 9 and [r["categoria"] for r in ret if r["prazo_texto"]] == ["Registros de incidentes de segurança"])
+t("   retenção: marcar 'definida' sem prazo e fundamento é recusado (400)", call(adm, f"/api/lgpd/retencao/{ret[0]['id']}", {"acao_ao_fim": "revisar", "status": "definida"}, "PUT")[0] == 400)
+t("   retenção: a instituição define prazo e fundamento", call(adm, f"/api/lgpd/retencao/{ret[0]['id']}", {"prazo_texto": "Prazo de teste", "fundamento": "Fundamento de teste", "acao_ao_fim": "revisar", "status": "definida"}, "PUT")[0] == 200)
+s_, r = call(adm, "/api/lgpd/solicitacoes", {"tipo": "acesso", "titular_nome": "Titular Teste", "descricao": "Quero uma cópia dos meus dados", "membro_id": kG})
+sid = r.get("id"); hoje = date.today()
+t("   solicitação do art. 18 recebe protocolo e prazo de referência de 15 dias", s_ == 201 and r["protocolo"] == f"SOL-{hoje.year}-00001" and db("SELECT prazo_referencia FROM lgpd_solicitacoes WHERE id=%s", (sid,))[0][0] == hoje + timedelta(days=15))
+t("   tipo inválido e pedido sem descrição são recusados (400)", call(adm, "/api/lgpd/solicitacoes", {"tipo": "xxx", "titular_nome": "A", "descricao": "b"})[0] == 400 and call(adm, "/api/lgpd/solicitacoes", {"tipo": "acesso", "titular_nome": "A"})[0] == 400)
+t("   a cópia dos dados só sai depois de conferir a identidade (409)", call(adm, f"/api/lgpd/solicitacoes/{sid}/dados")[0] == 409)
+t("   providência registrada e identidade conferida", call(adm, f"/api/lgpd/solicitacoes/{sid}/andamento", {"nota": "Documento conferido presencialmente", "identidade_verificada": True})[0] == 200)
+rexp = A.app.test_client(); rexp = adm.get(f"/api/lgpd/solicitacoes/{sid}/dados")
+t("   cópia dos dados do titular (JSON) e a exportação fica na auditoria", rexp.status_code == 200 and "attachment" in rexp.headers["Content-Disposition"] and rexp.get_json()["cadastro"]["id"] == kG
+  and db("SELECT count(*) FROM auditoria WHERE operacao='exportacao_dados_titular'")[0][0] == 1)
+t("   concluir exige fundamentação (400)", call(adm, f"/api/lgpd/solicitacoes/{sid}/concluir", {"resultado": "atendida"})[0] == 400)
+t("   conclusão registra resultado, fundamentação e responsável", call(adm, f"/api/lgpd/solicitacoes/{sid}/concluir", {"resultado": "atendida", "fundamentacao": "Cópia entregue ao titular", "medida_aplicada": "Entrega da cópia"})[0] == 200
+  and db("SELECT situacao,resultado,responsavel_nome FROM lgpd_solicitacoes WHERE id=%s", (sid,))[0] == ("concluida", "atendida", "Administrador"))
+t("   solicitação concluída não é decidida de novo (409) e não aceita providência (409)", call(adm, f"/api/lgpd/solicitacoes/{sid}/concluir", {"resultado": "negada", "fundamentacao": "x"})[0] == 409 and call(adm, f"/api/lgpd/solicitacoes/{sid}/andamento", {"nota": "x"})[0] == 409)
+t("   solicitações e andamentos não podem ser apagados nem alterados", barrado("DELETE FROM lgpd_solicitacoes") and barrado("DELETE FROM lgpd_solicitacao_andamentos") and barrado("UPDATE lgpd_solicitacao_andamentos SET nota='x'"))
+t("   o histórico da solicitação tem protocolo, andamentos e decisão", len(call(adm, f"/api/lgpd/solicitacoes/{sid}")[1]["andamentos"]) == 3)
+s_, r = call(adm, "/api/lgpd/incidentes", {"tipo": "acesso_indevido", "descricao": "Tentativa de acesso indevido de teste", "conhecimento_em": "2026-11-18"})
+iid = r.get("id")
+t("   incidente: protocolo e prazo de comunicação de 3 dias úteis a partir da ciência", s_ == 201 and r["protocolo"] == f"INC-{hoje.year}-00001" and r["prazo_comunicacao"] == "2026-11-23")
+call(adm, "/api/lgpd/config", {"controlador_nome": "Igreja de Teste", "encarregado_nome": "Encarregado Teste", "encarregado_contato": "dpo@teste.invalid", "pequeno_porte": True}, "PUT")
+t("   pequeno porte (decisão da instituição) dobra o prazo para 6 dias úteis", call(adm, "/api/lgpd/incidentes", {"tipo": "outro", "descricao": "Outro incidente de teste", "conhecimento_em": "2026-11-18"})[1]["prazo_comunicacao"] == "2026-11-26")
+t("   decidir NÃO comunicar exige justificativa (400)", call(adm, f"/api/lgpd/incidentes/{iid}", {"risco_relevante": False, "comunicar_anpd": False, "comunicar_titulares": False}, "PUT")[0] == 400)
+t("   não dá para encerrar sem decidir sobre comunicar ANPD e titulares (400)", call(adm, f"/api/lgpd/incidentes/{iid}", {"situacao": "encerrado"}, "PUT")[0] == 400)
+t("   avaliação do incidente é registrada com justificativa e andamento", call(adm, f"/api/lgpd/incidentes/{iid}", {"avaliacao_risco": "Sem dados expostos", "risco_relevante": False, "comunicar_anpd": False, "comunicar_titulares": False, "justificativa_decisao": "Não houve acesso aos dados", "situacao": "encerrado"}, "PUT")[0] == 200
+  and db("SELECT situacao,comunicar_anpd FROM lgpd_incidentes WHERE id=%s", (iid,))[0] == ("encerrado", False) and len(call(adm, f"/api/lgpd/incidentes/{iid}")[1]["andamentos"]) == 2)
+t("   incidentes e andamentos não podem ser apagados", barrado("DELETE FROM lgpd_incidentes") and barrado("DELETE FROM lgpd_incidente_andamentos") and barrado("DELETE FROM lgpd_config"))
+t("   conservação do cadastro: estado exige motivo e bloqueio administrativo impede alteração pelo portal (423)", call(adm, f"/api/membros/{kG}/retencao", {"estado": "bloqueado_administrativo"})[0] == 400
+  and call(adm, f"/api/membros/{kG}/retencao", {"estado": "bloqueado_administrativo", "motivo": "Solicitação de bloqueio do titular"})[0] == 200 and call(mG, "/api/portal/meu-cadastro", corpo, "PUT")[0] == 423)
+call(adm, f"/api/membros/{kG}/retencao", {"estado": "normal"})
+t("   cadastro excluído aparece na lista, é restaurado com autorização e registro", kA in [x["id"] for x in call(adm, "/api/membros/excluidos")[1]] and call(adm, f"/api/membros/{kA}/restaurar", {"motivo": "Exclusão indevida"})[0] == 200
+  and db("SELECT excluido_em IS NULL FROM membros WHERE id=%s", (kA,))[0][0] and db("SELECT count(*) FROM auditoria WHERE operacao='membro_restaurado'")[0][0] == 1 and call(adm, f"/api/membros/{kA}/restaurar", {})[0] == 404)
+
+# ---------- Etapa 8: arquivos, integridade e backup
+import hashlib, tempfile, shutil as _sh
+t("   fotos: nunca acessíveis por URL pública (sem login = bloqueado)", all(A.app.test_client().get(u).status_code in (401, 302, 403) for u in (f"/api/membros/{kB}/foto", "/api/portal/foto", "/api/portal/fichas/1/foto", f"/api/membros/{kB}/foto/versoes/1")))
+t("   a pasta static não expõe dados (só arquivos do sistema)", A.app.test_client().get("/static/").status_code in (404, 403, 301, 308))
+exec_("INSERT INTO membro_foto(membro_id,imagem,tipo,tamanho) VALUES(%s,%s,'image/png',6)", (kG, b"\x89PNGaa"))
+t("   o banco grava o SHA-256 de cada foto", db("SELECT sha256 FROM membro_foto WHERE membro_id=%s", (kG,))[0][0] == hashlib.sha256(b"\x89PNGaa").hexdigest())
+exec_("UPDATE membro_foto SET imagem=%s WHERE membro_id=%s", (b"\x89PNGbb", kG))
+t("   a versão arquivada guarda o SHA-256 da imagem anterior", db("SELECT sha256 FROM membro_foto_versoes WHERE membro_id=%s ORDER BY id DESC LIMIT 1", (kG,))[0][0] == hashlib.sha256(b"\x89PNGaa").hexdigest())
+t("   verificar-integridade: tudo íntegro", A.verificar_integridade_cli() is True)
+exec_("ALTER TABLE membro_foto DISABLE TRIGGER tg_membro_foto_sha"); exec_("UPDATE membro_foto SET sha256='adulterado' WHERE membro_id=%s", (kG,)); exec_("ALTER TABLE membro_foto ENABLE TRIGGER tg_membro_foto_sha")
+t("   verificar-integridade detecta foto alterada fora do sistema", A.verificar_integridade_cli() is False and db("SELECT resultado FROM backups_registro WHERE tipo='verificacao_integridade' ORDER BY id DESC LIMIT 1")[0][0] == "falha")
+exec_("ALTER TABLE membro_foto DISABLE TRIGGER tg_membro_foto_sha"); exec_("UPDATE membro_foto SET sha256=encode(sha256(imagem),'hex') WHERE membro_id=%s", (kG,)); exec_("ALTER TABLE membro_foto ENABLE TRIGGER tg_membro_foto_sha")
+env, nome = A.pg_env("postgresql://usuario:SegredoXyz9@servidor.exemplo:5433/meubanco?sslmode=require")
+t("   backup: a senha vai por variável de ambiente (não aparece na lista de processos)", env["PGPASSWORD"] == "SegredoXyz9" and env["PGHOST"] == "servidor.exemplo" and env["PGPORT"] == "5433" and nome == "meubanco" and env["PGSSLMODE"] == "require")
+tmp = tempfile.mkdtemp(); A.BACKUP_DIR = tmp; _run0 = A.subprocess.run; _which0 = A._ferramenta
+class _R:  # simula pg_dump/pg_restore (não exigem o cliente do PostgreSQL nos testes)
+    def __init__(s, rc=0, err=""): s.returncode, s.stderr, s.stdout = rc, err, ""
+def _fake(cmd, **kw):
+    if "--file" in cmd: open(cmd[cmd.index("--file") + 1], "wb").write(b"PGDMP-conteudo-de-teste")
+    return _R()
+A.subprocess.run = _fake; A._ferramenta = lambda n: n
+try:
+    A.backup_cli()
+    arq = [os.path.join(tmp, f) for f in os.listdir(tmp) if f.endswith(".dump")][0]
+    t("   backup: cria o arquivo, o .sha256 e registra a operação", os.path.exists(arq + ".sha256") and db("SELECT resultado,sha256 FROM backups_registro WHERE tipo='backup' ORDER BY id DESC LIMIT 1")[0] == ("sucesso", hashlib.sha256(b"PGDMP-conteudo-de-teste").hexdigest()))
+    t("   verificar-backup: arquivo íntegro é aprovado", A.verificar_backup_cli(arq) is True)
+    open(arq, "ab").write(b"x")
+    t("   verificar-backup: arquivo alterado é reprovado e registrado", A.verificar_backup_cli(arq) is False and db("SELECT resultado FROM backups_registro WHERE tipo='verificacao' ORDER BY id DESC LIMIT 1")[0][0] == "falha")
+finally:
+    A.subprocess.run = _run0; A._ferramenta = _which0; _sh.rmtree(tmp, ignore_errors=True)
+os.environ["RESTORE_TEST_DATABASE_URL"] = url   # termina em _test, não em _restore_test
+try: A.testar_restauracao_cli(__file__); recusou = False
+except SystemExit as e: recusou = "_restore_test" in str(e)
+t("   (confirmado) a restauração de teste exige banco separado _restore_test", recusou)
+os.environ.pop("RESTORE_TEST_DATABASE_URL", None)
+t("   API de backups: admin vê o registro (usuário comum 403)", call(adm, "/api/backups")[0] == 200 and len(call(adm, "/api/backups")[1]["registros"]) >= 3 and call(usr, "/api/backups")[0] == 403)
+t("   registro de backup é permanente (não altera nem apaga)", barrado("DELETE FROM backups_registro") and barrado("UPDATE backups_registro SET resultado='sucesso'"))
+
+# ---------- Senhas: Argon2id (ou scrypt se a biblioteca ainda não estiver instalada) e atualização do hash antigo no login
+novo_h = A.generate_password_hash("Senha-Teste-9")
+t("   hash de senha: Argon2id quando disponível (senão scrypt) e confere a senha certa/errada", (novo_h.startswith("$argon2id$") if A._PH else novo_h.startswith("scrypt:")) and A.check_password_hash(novo_h, "Senha-Teste-9") and not A.check_password_hash(novo_h, "outra-senha-1"))
+legado = A._scrypt_hash("senha-legado-7")
+exec_("UPDATE usuarios SET senha_hash=%s WHERE login='joao'", (legado,)); exec_("UPDATE usuarios SET ativo=true WHERE login='joao'")
+t("   conta com hash antigo (scrypt) ainda entra", entrou(tentar("joao", "senha-legado-7", "10.13.0.1")[0]))
+h_novo = db("SELECT senha_hash FROM usuarios WHERE login='joao'")[0][0]
+t("   e o hash é atualizado para Argon2id no login (se a biblioteca estiver instalada)", h_novo.startswith("$argon2id$") if A._PH else h_novo == legado)
+t("   hash corrompido/vazio nunca autentica", A.check_password_hash("", "x") is False and A.check_password_hash("$argon2id$invalido", "x") is False)
+
+# ---------- Ficha do Portal aberta no formulário de membro (atualização): a Secretaria completa e autoriza
+call(mG, "/api/portal/meu-cadastro", dict(corpo, logradouro="Rua D", bairro="Bairro Conferido"), "PUT")
+fid4 = db("SELECT max(id) FROM portal_fichas WHERE membro_id=%s", (kG,))[0][0]
+det4 = call(adm, f"/api/portal/fichas/{fid4}")[1]
+t("   ficha: o detalhe traz os dados enviados para abrir no formulário de membro", det4["dados"]["logradouro"] == "Rua D" and any(c["campo"] == "bairro" for c in det4["campos"]))
+form4 = {**call(adm, f"/api/membros/{kG}")[1], **det4["dados"], "status": "Ativo", "status_membresia": "Membro", "historico_novo": [{"data": "2026-11-21", "descricao": "Conferido pela Secretaria"}]}
+t("   ficha: formulário inválido não aplica nada (400) e a ficha segue pendente", call(adm, f"/api/portal/fichas/{fid4}/aprovar", {**form4, "nome": ""})[0] == 400 and db("SELECT situacao FROM portal_fichas WHERE id=%s", (fid4,))[0][0] == "pendente" and oficial()[2] == "Rua C")
+t("   ficha: usuário comum não autoriza (403)", call(usr, f"/api/portal/fichas/{fid4}/aprovar", form4)[0] == 403)
+s_, r = call(adm, f"/api/portal/fichas/{fid4}/aprovar", form4)
+t("   ficha: autorizar com o formulário aplica os dados e o histórico da Secretaria", s_ == 200 and db("SELECT logradouro,bairro FROM membros WHERE id=%s", (kG,))[0] == ("Rua D", "Bairro Conferido")
+  and db("SELECT count(*) FROM historico_membro WHERE membro_id=%s AND descricao='Conferido pela Secretaria' AND secretario_nome='Administrador'", (kG,))[0][0] == 1)
+t("   ficha: a decisão e o que foi aplicado ficam na auditoria", db("SELECT count(*) FROM auditoria WHERE operacao='portal_ficha_aprovada' AND registro_id=%s", (str(fid4),))[0][0] == 1)
+
 # ---------- 15: o que já existia continua funcionando
 t("15. migrate repetido não quebra nem redefine senhas", (A.init_db() or True) and entrou(tentar("admin", SENHA, "10.8.0.1")[0]))
 t("15. consulta de membro e relatórios continuam funcionando (e a consulta é auditada)", call(adm, f"/api/membros/{kB}")[0] == 200 and db("SELECT count(*) FROM auditoria WHERE operacao='membro_consultado'")[0][0] >= 1 and call(adm, "/api/painel")[0] == 200)
