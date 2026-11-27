@@ -29,12 +29,19 @@ def call(client, path, body=None, m=None, csrf=True):
 
 _call0 = call
 def call(client, path, body=None, m=None, csrf=True):
-    """Etapa 6: o portal agora só ENVIA a ficha (pendente). Para continuar verificando o efeito no cadastro, a Secretaria (adm) autoriza em seguida."""
+    """Etapa 6: o portal agora só ENVIA a ficha (pendente). Para continuar verificando o efeito no cadastro, a Secretaria (adm) conclui a conferência pelo formulário completo em seguida."""
     s, r = _call0(client, path, body, m, csrf)
     if path == "/api/portal/meu-cadastro" and m == "PUT" and s == 200 and r.get("pendente") and not r.get("novo"):
         fid = db("SELECT max(id) FROM portal_fichas WHERE situacao='pendente'")[0][0]
-        assert _call0(adm, f"/api/portal/fichas/{fid}/aprovar", {})[0] == 200
+        assert _call0(adm, f"/api/portal/fichas/{fid}/aprovar", form_conferencia(fid))[0] == 200
     return s, r
+
+def form_conferencia(fid, **extra):
+    """Monta o formulário completo como a tela 'Verificar cadastro': o que o membro enviou (sobre o cadastro oficial, se for atualização)
+    mais os campos da Secretaria. Desde a conferência obrigatória, é a única forma de efetivar uma ficha pendente."""
+    det = _call0(adm, f"/api/portal/fichas/{fid}")[1]
+    base = {} if det["tipo"] == "novo_cadastro" else _call0(adm, f"/api/membros/{det['membro_id']}")[1]
+    return {**base, **det["dados"], "status": base.get("status") or "Ativo", "status_membresia": base.get("status_membresia") or "Membro", **extra}
 def entrar(login, senha):
     c = A.app.test_client(); c.get("/login"); c.post("/login", data={"login": login, "senha": senha, "csrf": tok(c)}); c.get("/"); return c
 _ipn = [0]; IP_FIXO = [False]   # cada tentativa vem de uma origem diferente (o limite agora é por IP), exceto no teste do limite
@@ -176,12 +183,12 @@ s, r = call(nc, "/api/portal/meu-cadastro", novo, "PUT"); t("novo cadastro envia
 t("novo cadastro fica PENDENTE e NÃO cria membro oficial", r.get("pendente") is True and db("SELECT count(*) FROM membros")[0][0] == membros0 and db("SELECT count(*) FROM portal_fichas WHERE tipo='novo_cadastro' AND situacao='pendente'")[0][0] == 1)
 t("antes da aprovação o CPF não existe no cadastro oficial", db("SELECT count(*) FROM membros WHERE cpf=%s", (fmt(cpf("123456789")),))[0][0] == 0)
 fid_novo = db("SELECT max(id) FROM portal_fichas WHERE situacao='pendente'")[0][0]
-t("a Secretaria autoriza e só então o cadastro nasce", call(adm, f"/api/portal/fichas/{fid_novo}/aprovar", {})[0] == 200)
+t("a Secretaria conclui a conferência pelo formulário completo e só então o cadastro nasce", call(adm, f"/api/portal/fichas/{fid_novo}/aprovar", form_conferencia(fid_novo, status_membresia="Congregado", cargo=""))[0] == 200)
 nm = db("SELECT id,nome,status,status_membresia,cargo,congregacao_id,cpf FROM membros WHERE cpf=%s", (fmt(cpf("123456789")),))
-t("cadastro criado SEM Status da Membresia e sem cargo, COM a congregação escolhida pelo membro", len(nm) == 1 and nm[0][2:6] == ("Ativo", None, None, ca))
+t("cadastro criado COM o Status da Membresia informado pela Secretaria, sem cargo e COM a congregação escolhida pelo membro", len(nm) == 1 and nm[0][2:6] == ("Ativo", "Congregado", None, ca))
 sem = call(adm, "/api/membros?membresia=sem")[1]
-t("filtro 'Sem status definido' lista o cadastro vindo do portal", [x["nome"] for x in sem] == ["Lucas Almeida Rocha"] and sem[0]["status_membresia"] is None)
-t("filtros Membro/Congregado não trazem quem está sem status", all(x["nome"] != "Lucas Almeida Rocha" for q in ("Membro", "Congregado") for x in call(adm, "/api/membros?membresia=" + q)[1]))
+t("filtro 'Sem status definido' não traz o cadastro vindo do portal (a Secretaria já informou a situação)", all(x["nome"] != "Lucas Almeida Rocha" for x in sem))
+t("filtro Congregado lista o cadastro efetivado e Membro não", any(x["nome"] == "Lucas Almeida Rocha" for x in call(adm, "/api/membros?membresia=Congregado")[1]) and all(x["nome"] != "Lucas Almeida Rocha" for x in call(adm, "/api/membros?membresia=Membro")[1]))
 t("ignorou cargo/status/id enviados", nm[0][4] is None and nm[0][5] == ca and nm[0][0] != 1)
 h2 = db("SELECT secretario_id,secretario_nome,descricao FROM historico_membro WHERE membro_id=%s", (nm[0][0],))
 t("Histórico registra 'Cadastro criado pelo próprio membro', sem usuário", len(h2) == 1 and h2[0][0] is None and "criado pelo próprio membro" in h2[0][2] and "via portal" in h2[0][1])
@@ -199,10 +206,55 @@ t("ficha (novo cadastro) com o formulário da Secretaria incompleto: 400, nada a
   and db("SELECT count(*) FROM membros")[0][0] == membros0 + 1 and db("SELECT situacao FROM portal_fichas WHERE id=%s", (fid3,))[0][0] == "pendente")
 s, r = call(adm, f"/api/portal/fichas/{fid3}/aprovar", dict(novo3, status="Ativo", status_membresia="Congregado", cargo="", historico_novo=[{"data": "2026-11-20", "descricao": "Veio à igreja por convite de um irmão"}]))
 mid3 = r.get("membro_id")
-t("a Secretaria completa (situação da membresia) e autoriza: o cadastro nasce com o que ela informou", s == 200 and db("SELECT status,status_membresia,cargo FROM membros WHERE id=%s", (mid3,))[0] == ("Ativo", "Congregado", None))
+t("a Secretaria completa (situação da membresia) e conclui a conferência: o cadastro nasce com o que ela informou", s == 200 and db("SELECT status,status_membresia,cargo FROM membros WHERE id=%s", (mid3,))[0] == ("Ativo", "Congregado", None))
 t("histórico: registro 'via portal' e o que a Secretaria acrescentou ao conferir", sorted(x[0] is None for x in db("SELECT secretario_id FROM historico_membro WHERE membro_id=%s", (mid3,))) == [False, True]
   and db("SELECT count(*) FROM historico_membro WHERE membro_id=%s AND descricao LIKE 'Veio à igreja%%'", (mid3,))[0][0] == 1)
 t("a ficha fica aprovada e ligada ao cadastro criado", db("SELECT situacao,membro_criado_id,decidida_por_nome FROM portal_fichas WHERE id=%s", (fid3,))[0] == ("aprovada", mid3, "Administrador") and call(adm, f"/api/portal/fichas/{fid3}/aprovar", dict(novo3, status="Ativo", status_membresia="Membro"))[0] == 409)
+
+# ---------- 7b. CONFERÊNCIA OBRIGATÓRIA: a ficha pendente só vira cadastro pelo formulário completo da Secretaria
+def pendente_nova(nome, c9):
+    nc_, _ = membro_tenta(cod, "", acao="novo")
+    s_, _ = call(nc_, "/api/portal/meu-cadastro", dict(novo, nome=nome, cpf=fmt(cpf(c9))), "PUT")
+    assert s_ == 200
+    return db("SELECT max(id) FROM portal_fichas WHERE situacao='pendente'")[0][0]
+def barrado_(sql, p=()):
+    try:
+        with psycopg.connect(url) as cn_: cn_.execute(sql, p)
+        return False
+    except Exception: return True
+def situacao_ficha(i): return db("SELECT situacao FROM portal_fichas WHERE id=%s", (i,))[0][0]
+mem_n = db("SELECT count(*) FROM membros")[0][0]
+fx = pendente_nova("Conferencia Obrigatoria Teste", "135792468"); apr = f"/api/portal/fichas/{fx}/aprovar"
+s, r = call(adm, apr, {})
+t("aprovação direta (corpo vazio) é negada pelo SERVIDOR: 400, nada criado e a ficha segue pendente", s == 400 and "formulário" in r.get("erro", "") and db("SELECT count(*) FROM membros")[0][0] == mem_n and situacao_ficha(fx) == "pendente")
+t("corpo sem o formulário (qualquer outro conteúdo) também é negado", call(adm, apr, {"justificativa": "xxxxxx"})[0] == 400 and call(adm, apr, [])[0] == 400 and situacao_ficha(fx) == "pendente")
+t("as tentativas de aprovação direta ficam na auditoria como negadas", db("SELECT count(*) FROM auditoria WHERE operacao='portal_ficha_aprovacao_direta_negada' AND registro_id=%s AND resultado='negado'", (str(fx),))[0][0] == 3)
+det = call(adm, f"/api/portal/fichas/{fx}")[1]
+s, r = call(adm, apr, dict(det["dados"]))
+t("só com os dados do membro, sem os campos da Secretaria (situação/status da membresia): 400, nada criado", s == 400 and db("SELECT count(*) FROM membros")[0][0] == mem_n and situacao_ficha(fx) == "pendente")
+form = form_conferencia(fx, status_membresia="Membro", cargo="", bairro="Bairro Corrigido pela Secretaria", observacoes="Observação da Secretaria",
+                        historico_novo=[{"data": "2026-11-22", "descricao": "Entrevista com a Secretaria"}])
+t("usuário comum não conclui conferência (403)", call(sec, apr, form)[0] == 403 and situacao_ficha(fx) == "pendente")
+dados_enviados = db("SELECT dados FROM portal_fichas WHERE id=%s", (fx,))[0][0]
+s, r = call(adm, apr, form); mx = r.get("membro_id")
+t("conclusão pelo formulário completo: 200 e o cadastro oficial nasce com o que a Secretaria informou e corrigiu", s == 200 and db("SELECT status,status_membresia,bairro,observacoes FROM membros WHERE id=%s", (mx,))[0] == ("Ativo", "Membro", "Bairro Corrigido pela Secretaria", "Observação da Secretaria"))
+t("o que o membro enviou segue IDÊNTICO na ficha (a correção da Secretaria não o altera)", db("SELECT dados FROM portal_fichas WHERE id=%s", (fx,))[0][0] == dados_enviados and dados_enviados.get("bairro") != "Bairro Corrigido pela Secretaria")
+t("ficha aprovada com quem decidiu, quando e o cadastro criado", db("SELECT situacao,decidida_por_nome,decidida_em IS NOT NULL,membro_criado_id FROM portal_fichas WHERE id=%s", (fx,))[0] == ("aprovada", "Administrador", True, mx))
+t("o banco trava a ficha aprovada (conteúdo original e decisão)", barrado_("UPDATE portal_fichas SET dados='{}'::jsonb WHERE id=%s", (fx,)) and barrado_("UPDATE portal_fichas SET situacao='recusada' WHERE id=%s", (fx,)) and barrado_("DELETE FROM portal_fichas WHERE id=%s", (fx,)))
+t("concluir de novo a mesma ficha: 409", call(adm, apr, form)[0] == 409 and db("SELECT count(*) FROM membros")[0][0] == mem_n + 1)
+t("histórico: registro 'via portal' + o que a Secretaria acrescentou (autor = usuário logado)", db("SELECT count(*) FROM historico_membro WHERE membro_id=%s AND secretario_id IS NULL AND descricao LIKE '%%conferido e aprovado por%%'", (mx,))[0][0] == 1
+  and db("SELECT count(*) FROM historico_membro WHERE membro_id=%s AND descricao='Entrevista com a Secretaria' AND secretario_nome='Administrador'", (mx,))[0][0] == 1)
+t("auditoria registra a aprovação (e o que foi aplicado)", db("SELECT count(*) FROM auditoria WHERE operacao='portal_ficha_aprovada' AND registro_id=%s", (str(fx),))[0][0] == 1)
+fr = pendente_nova("Recusa Preservada Teste", "246801357"); rec = f"/api/portal/fichas/{fr}/recusar"; mem_n2 = db("SELECT count(*) FROM membros")[0][0]
+dados_r = db("SELECT dados FROM portal_fichas WHERE id=%s", (fr,))[0][0]
+t("recusar sem justificativa: 400 e a ficha segue pendente", call(adm, rec, {})[0] == 400 and situacao_ficha(fr) == "pendente")
+s, r = call(adm, rec, {"justificativa": "Dados não conferem com a documentação"})
+t("recusar: ficha recusada com quem, quando e a justificativa; nenhum cadastro criado", s == 200 and db("SELECT situacao,decidida_por_nome,decidida_em IS NOT NULL,justificativa,membro_criado_id FROM portal_fichas WHERE id=%s", (fr,))[0] == ("recusada", "Administrador", True, "Dados não conferem com a documentação", None) and db("SELECT count(*) FROM membros")[0][0] == mem_n2)
+t("ficha recusada segue disponível para consulta, com os dados originais", call(adm, f"/api/portal/fichas/{fr}")[1]["dados"] == dados_r and any(f["id"] == fr for f in call(adm, "/api/portal/fichas?situacao=recusada")[1]))
+t("ficha recusada não pode ser aprovada depois (409) e a recusa fica na auditoria", call(adm, f"/api/portal/fichas/{fr}/aprovar", form_conferencia(fr, status_membresia="Membro", cargo=""))[0] == 409
+  and db("SELECT count(*) FROM auditoria WHERE operacao='portal_ficha_recusada' AND registro_id=%s", (str(fr),))[0][0] == 1)
+todas = call(adm, "/api/portal/fichas?situacao=todas")[1]
+t("fichas já decididas (aprovadas e recusadas) continuam listadas em 'Todas'", {"aprovada", "recusada"} <= {f["situacao"] for f in todas} and len(todas) == db("SELECT count(*) FROM portal_fichas")[0][0])
 
 # ---------- 7c. Secretário e portal no MESMO navegador: atualizar a página (F5) deixa cada tela onde estava
 mesmo = A.app.test_client(); mesmo.get("/login"); mesmo.post("/login", data={"login": "admin", "senha": "senha-de-teste-123", "csrf": tok(mesmo)})

@@ -189,20 +189,22 @@ fid = db("SELECT max(id) FROM portal_fichas WHERE membro_id=%s", (kG,))[0][0]
 det = call(adm, f"/api/portal/fichas/{fid}")[1]
 t("   a ficha mostra antes x depois com o CPF mascarado", any(c["campo"] == "logradouro" and c["depois"] == "Rua A" for c in det["campos"]) and "111.444.777" not in str(det))
 joao2, _ = tentar("maria", "nova-senha-maria-2", "10.7.2.1")
-t("   usuário comum e membro NÃO veem nem decidem fichas (403)", all(call(cl, u, b, m_)[0] == 403 for cl in (joao2, mG) for u, b, m_ in ((f"/api/portal/fichas", None, None), (f"/api/portal/fichas/{fid}/aprovar", {}, None), (f"/api/portal/fichas/{fid}/recusar", {"justificativa": "xxxxxx"}, None))))
+t("   usuário comum e membro NÃO veem nem decidem fichas (403)", all(call(cl, u, b, m_)[0] == 403 for cl in (joao2, mG) for u, b, m_ in ((f"/api/portal/fichas", None, None), (f"/api/portal/fichas/{fid}/aprovar", {"nome": "x"}, None), (f"/api/portal/fichas/{fid}/recusar", {"justificativa": "xxxxxx"}, None))))
 t("   recusar exige justificativa (400) e nada muda", call(adm, f"/api/portal/fichas/{fid}/recusar", {})[0] == 400 and db("SELECT situacao FROM portal_fichas WHERE id=%s", (fid,))[0][0] == "pendente")
 s_, r = call(adm, f"/api/portal/fichas/{fid}/recusar", {"justificativa": "CPF não confere com o documento"})
 t("   recusar: o cadastro oficial segue igual e a justificativa fica registrada", s_ == 200 and oficial() == antes and db("SELECT situacao,justificativa,decidida_por_nome FROM portal_fichas WHERE id=%s", (fid,))[0] == ("recusada", "CPF não confere com o documento", "Administrador"))
 sol = call(mG, "/api/portal/meu-cadastro")[1]["solicitacoes"][0]
 t("   o membro vê o resultado e o motivo da recusa", sol["situacao"] == "recusada" and sol["justificativa"] == "CPF não confere com o documento")
-t("   ficha já decidida não pode ser decidida de novo (409)", call(adm, f"/api/portal/fichas/{fid}/aprovar", {})[0] == 409)
+t("   ficha já decidida não pode ser decidida de novo (409)", call(adm, f"/api/portal/fichas/{fid}/aprovar", {**call(adm, f"/api/membros/{kG}")[1], **det["dados"], "status": "Ativo", "status_membresia": "Membro"})[0] == 409)
 t("   o banco impede alterar o conteúdo enviado e apagar fichas", barrado("UPDATE portal_fichas SET dados='{}'::jsonb") and barrado("DELETE FROM portal_fichas") and barrado("UPDATE portal_fichas SET situacao='aprovada' WHERE id=%s", (fid,)))
 call(mG, "/api/portal/meu-cadastro", dict(corpo, logradouro="Rua B"), "PUT"); call(mG, "/api/portal/meu-cadastro", dict(corpo, logradouro="Rua C"), "PUT")
 t("   novo envio substitui a pendente anterior (que continua guardada)", [x[0] for x in db("SELECT situacao FROM portal_fichas WHERE membro_id=%s ORDER BY id", (kG,))] == ["recusada", "substituida", "pendente"])
 fid2 = db("SELECT max(id) FROM portal_fichas WHERE membro_id=%s", (kG,))[0][0]
 t("   enquanto pendente, o cadastro oficial continua intacto", oficial() == antes)
-s_, r = call(adm, f"/api/portal/fichas/{fid2}/aprovar", {})
-t("   autorizar aplica os dados aprovados ao cadastro oficial", s_ == 200 and oficial() == ("Gama Teste Silva", "111.444.777-35", "Rua C"))
+det2 = call(adm, f"/api/portal/fichas/{fid2}")[1]
+t("   aprovar pendente sem o formulário completo é negado pelo servidor (400) e nada muda", call(adm, f"/api/portal/fichas/{fid2}/aprovar", {})[0] == 400 and oficial() == antes)
+s_, r = call(adm, f"/api/portal/fichas/{fid2}/aprovar", {**call(adm, f"/api/membros/{kG}")[1], **det2["dados"], "status": "Ativo", "status_membresia": "Membro"})
+t("   concluir a conferência aplica os dados ao cadastro oficial", s_ == 200 and oficial() == ("Gama Teste Silva", "111.444.777-35", "Rua C"))
 t("   a versão anterior fica guardada e a decisão registrada", db("SELECT situacao,decidida_por_nome,dados_anteriores->>'nome' FROM portal_fichas WHERE id=%s", (fid2,))[0] == ("aprovada", "Administrador", antes[0]))
 t("   alteração e histórico do membro registrados, e a decisão na auditoria", db("SELECT count(*) FROM membro_alteracoes WHERE membro_id=%s", (kG,))[0][0] == 1 and db("SELECT count(*) FROM historico_membro WHERE membro_id=%s AND descricao LIKE '%%aprovada por%%'", (kG,))[0][0] == 1
   and db("SELECT count(*) FROM auditoria WHERE operacao IN ('portal_ficha_enviada','portal_ficha_recusada','portal_ficha_aprovada')")[0][0] >= 5)

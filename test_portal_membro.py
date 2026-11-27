@@ -31,12 +31,19 @@ def call(client, path, body=None, m=None, csrf=True):
 
 _call0 = call
 def call(client, path, body=None, m=None, csrf=True):
-    """Etapa 6: o portal agora só ENVIA a ficha (pendente). Para continuar verificando o efeito no cadastro, a Secretaria (adm) autoriza em seguida."""
+    """Etapa 6: o portal agora só ENVIA a ficha (pendente). Para continuar verificando o efeito no cadastro, a Secretaria (adm) conclui a conferência pelo formulário completo em seguida."""
     s, r = _call0(client, path, body, m, csrf)
     if path == "/api/portal/meu-cadastro" and m == "PUT" and s == 200 and r.get("pendente") and not r.get("novo"):
         fid = db("SELECT max(id) FROM portal_fichas WHERE situacao='pendente'")[0][0]
-        assert _call0(adm, f"/api/portal/fichas/{fid}/aprovar", {})[0] == 200
+        assert _call0(adm, f"/api/portal/fichas/{fid}/aprovar", form_conferencia(fid))[0] == 200
     return s, r
+
+def form_conferencia(fid, **extra):
+    """Monta o formulário completo como a tela 'Verificar cadastro': o que o membro enviou (sobre o cadastro oficial, se for atualização)
+    mais os campos da Secretaria. Desde a conferência obrigatória, é a única forma de efetivar uma ficha pendente."""
+    det = _call0(adm, f"/api/portal/fichas/{fid}")[1]
+    base = {} if det["tipo"] == "novo_cadastro" else _call0(adm, f"/api/membros/{det['membro_id']}")[1]
+    return {**base, **det["dados"], "status": base.get("status") or "Ativo", "status_membresia": base.get("status_membresia") or "Membro", **extra}
 def entrar(login, senha):
     c = A.app.test_client(); c.get("/login"); c.post("/login", data={"login": login, "senha": senha, "csrf": tok(c)}); c.get("/"); return c
 def entrar_membro(login, senha):   # o navegador do membro cai em /portal (é lá que o token CSRF da página é gerado)

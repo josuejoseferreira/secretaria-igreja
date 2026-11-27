@@ -152,12 +152,12 @@ Como funciona a segurança:
 ## Portal do Membro com aprovação (etapa 6)
 
 - O que o membro envia (atualização ou novo cadastro) vira uma **ficha pendente** (`portal_fichas`, migration 019), separada do cadastro oficial.
-- Em **Fichas do Portal** (somente administrador) a Secretaria vê antes/depois, **autoriza** (aí os dados são aplicados ao cadastro e a versão anterior fica guardada)
+- Em **Fichas do Portal** (somente administrador) a Secretaria vê antes/depois e **conclui a conferência** (aí os dados são aplicados ao cadastro e a versão anterior fica guardada)
   ou **recusa** (justificativa obrigatória). O membro acompanha a situação e o motivo no próprio portal.
 - Fichas aprovadas, recusadas e substituídas nunca são apagadas nem alteradas (o banco impede).
 - Um novo envio do mesmo membro substitui a ficha pendente anterior (que continua guardada).
-- **Conferir** abre a ficha no próprio **formulário de membro**: os campos alterados pelo membro aparecem destacados e a Secretaria completa o que só ela informa
-  (situação da membresia, cargo, como o membro chegou à igreja, histórico, observações). Depois escolhe **Autorizar e aplicar ao cadastro** ou **Recusar ficha** (justificativa obrigatória).
+- **Verificar cadastro** abre a ficha no próprio **formulário de membro**: os campos alterados pelo membro aparecem destacados e a Secretaria completa o que só ela informa
+  (situação da membresia, cargo, como o membro chegou à igreja, histórico, observações). Depois escolhe **Concluir conferência e efetivar cadastro** ou **Recusar ficha** (justificativa obrigatória). Não existe aprovação direta: o servidor só aceita o formulário completo.
   O histórico fica com dois registros: o do envio pelo membro (via portal) e o que a Secretaria acrescentou ao conferir.
 - No portal, quem escolhe “quero fazer meu cadastro” vê o botão **Enviar meus dados** e a confirmação sem promessa de acompanhamento; quem entra com o CPF continua vendo **Enviar atualização** e o acompanhamento.
 

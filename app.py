@@ -1936,56 +1936,18 @@ def ficha_foto(id):
 @app.post("/api/portal/fichas/<int:id>/aprovar")
 @so_admin
 def ficha_aprovar(id):
-    """A Secretaria autoriza: só agora os dados aprovados são aplicados ao cadastro oficial (uma transação). A versão anterior fica guardada.
-    Se vier o formulário completo (conferido e complementado pela Secretaria: status, cargo, histórico...), ele é o que vale."""
+    """Concluir conferência e efetivar cadastro. É o ÚNICO caminho de aprovação de uma ficha do portal: o formulário completo de
+    membro, conferido e complementado pela Secretaria (situação da membresia, congregação, cargo, histórico...), com as mesmas
+    validações do cadastro manual. Não existe aprovação direta: pedido sem o formulário é negado aqui no servidor (e fica na auditoria)."""
     corpo = request.get_json(silent=True)
-    if isinstance(corpo, dict) and "nome" in corpo: return _aprovar_com_formulario(id, corpo)
-    try:
+    if not isinstance(corpo, dict) or "nome" not in corpo:
         with conn() as c:
-            f = c.execute("SELECT * FROM portal_fichas WHERE id=%s FOR UPDATE", (id,)).fetchone()
-            if not f: return jsonify(erro="Ficha não encontrada."), 404
-            if f["situacao"] != "pendente": return jsonify(erro="Esta ficha já foi decidida."), 409
-            dados, quem = f["dados"], f["enviada_por_nome"]
-            if f["tipo"] == "novo_cadastro":
-                if dados.get("cpf") and c.execute("SELECT 1 FROM membros WHERE cpf=%s AND excluido_em IS NULL", (dados["cpf"],)).fetchone():
-                    return jsonify(erro="Já existe um cadastro com este CPF. Recuse a ficha ou ajuste o cadastro existente."), 409
-                mid = c.execute("INSERT INTO membros(" + ",".join(PORTAL_EDITAVEIS) + ",nome_busca,status,status_membresia) VALUES(" + ",".join(["%s"] * len(PORTAL_EDITAVEIS)) + ",f_unaccent(%s),'Ativo',NULL) RETURNING id",
-                                [dados[k] for k in PORTAL_EDITAVEIS] + [dados["nome"]]).fetchone()["id"]
-                dif = {k: dict(antes=None, depois=_ver_valor(k, dados[k])) for k in PORTAL_EDITAVEIS if dados[k] not in (None, "", False)}
-                _dif_cong(c, dif)
-                if f["foto"]:
-                    c.execute("INSERT INTO membro_foto(membro_id,imagem,tipo,tamanho) VALUES(%s,%s,%s,%s)", (mid, f["foto"], f["foto_tipo"], len(f["foto"]))); dif["foto"] = dict(antes=None, depois="Nova foto enviada")
-                desc = f"Cadastro criado pelo próprio membro no Portal do Membro e aprovado por {session['nome']}. Confira situação, congregação e cargo."
-                ant = None
-            else:
-                mid = f["membro_id"]
-                a = c.execute("SELECT * FROM membros WHERE id=%s AND excluido_em IS NULL FOR UPDATE", (mid,)).fetchone()
-                if not a: return jsonify(erro="O cadastro oficial deste membro não está mais ativo."), 409
-                dif = {k: dict(antes=_ver_valor(k, a[k]), depois=_ver_valor(k, dados[k])) for k in PORTAL_EDITAVEIS if _norm(a[k]) != _norm(dados[k])}
-                _dif_cong(c, dif)
-                ant = {k: (a[k].isoformat() if hasattr(a[k], "isoformat") else a[k]) for k in PORTAL_EDITAVEIS}   # versão anterior preservada na ficha
-                if dif:
-                    c.execute("UPDATE membros SET " + ",".join(k + "=%s" for k in PORTAL_EDITAVEIS) + ",nome_busca=f_unaccent(%s),updated_at=now() WHERE id=%s", [dados[k] for k in PORTAL_EDITAVEIS] + [dados["nome"], mid])
-                    if "nome" in dif: c.execute("UPDATE usuarios SET nome=%s,updated_at=now() WHERE membro_id=%s", (dados["nome"], mid))
-                if f["foto"]:   # a foto anterior é arquivada pelo banco (membro_foto_versoes)
-                    c.execute("INSERT INTO membro_foto(membro_id,imagem,tipo,tamanho) VALUES(%s,%s,%s,%s) ON CONFLICT(membro_id) DO UPDATE SET imagem=EXCLUDED.imagem,tipo=EXCLUDED.tipo,tamanho=EXCLUDED.tamanho,atualizado_em=now()", (mid, f["foto"], f["foto_tipo"], len(f["foto"])))
-                    dif["foto"] = dict(antes=None, depois="Nova foto enviada")
-                elif f["remover_foto"] and c.execute("DELETE FROM membro_foto WHERE membro_id=%s", (mid,)).rowcount: dif["foto"] = dict(antes="Com foto", depois="Foto removida")
-                desc = None
-                if dif: desc = f"Atualização cadastral feita pelo próprio membro no Portal do Membro e aprovada por {session['nome']}. Campos alterados: " + ", ".join(PORTAL_ROTULOS.get(k, "Foto") for k in dif) + "."
-            if dif:
-                c.execute("INSERT INTO membro_alteracoes(membro_id,usuario_id,usuario_nome,campos) VALUES(%s,%s,%s,%s)", (mid, f["enviada_por_usuario_id"], quem, Jsonb(dif)))
-            if desc:
-                c.execute("INSERT INTO historico_membro(membro_id,data,secretario_id,secretario_nome,descricao) VALUES(%s,%s,NULL,%s,%s)", (mid, date.today(), quem + " (membro, via portal)", desc))
-            c.execute("UPDATE portal_fichas SET situacao='aprovada',decidida_em=now(),decidida_por=%s,decidida_por_nome=%s,dados_anteriores=%s,membro_criado_id=%s WHERE id=%s",
-                      (session["uid"], session["nome"], Jsonb(ant) if ant is not None else None, mid if f["tipo"] == "novo_cadastro" else None, id))
-            audit(c, "portal_ficha_aprovada", "portal_fichas", id, antes=({k: _ver_valor(k, x) for k, x in ant.items()} if ant else None), depois=dif)   # CPF mascarado
-    except psycopg.errors.UniqueViolation:
-        return jsonify(erro="O CPF desta ficha já está em outro cadastro. Recuse a ficha ou corrija o cadastro existente."), 409
-    return jsonify(ok=True, membro_id=mid)
+            audit(c, "portal_ficha_aprovacao_direta_negada", "portal_fichas", id, resultado="negado", motivo="Tentativa de aprovar sem a conferência pelo formulário completo")
+        return jsonify(erro="A ficha só pode ser efetivada pela conferência no formulário completo de cadastro. Use “Verificar cadastro”, complete os dados da Secretaria e conclua a conferência."), 400
+    return _aprovar_com_formulario(id, corpo)
 
 def _aprovar_com_formulario(id, d):
-    """A ficha abre no formulário de membro; a Secretaria confere, completa (situação, cargo, histórico, como chegou à igreja...) e autoriza.
+    """A ficha abre no formulário de membro; a Secretaria verifica, completa (situação, cargo, histórico, como chegou à igreja...) e conclui a conferência.
     Mesmas validações do cadastro de membro. Tudo numa transação: cadastro, foto, histórico e decisão, ou nada."""
     if (request.content_length or 0) > 4 * 1024 * 1024: return jsonify(erros=[dict(msg="Os dados enviados são grandes demais.")]), 413
     v, erros = validar_membro(d)
