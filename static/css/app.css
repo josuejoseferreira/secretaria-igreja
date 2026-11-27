@@ -712,8 +712,4 @@ th small{display:block;text-transform:none;letter-spacing:0;font-weight:400;colo
 .pm-end code{font:600 1rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--navy);overflow-wrap:anywhere;user-select:all}
 @media(prefers-reduced-motion:reduce){.sw,.sw-k{transition:none}}
 
-/* Ficha do Portal aberta no formulário de membro: faixa de orientação e destaque dos campos que o membro alterou */
-.mf-ficha{margin-bottom:.9rem;padding:.9rem 1rem;border-left:4px solid #e0a800;background:#fff8e1}
-.mf-ficha b{font-weight:700}
-.mf-chg,.mf-chg input,.mf-chg select{outline:2px solid #e0a800;outline-offset:1px;background:#fff8e1}
-@media (prefers-color-scheme: dark){.mf-ficha{background:#3a3217}.mf-chg,.mf-chg input,.mf-chg select{background:#3a3217}}
+.mf-ficha{margin-bottom:.9rem;font-size:.9rem}

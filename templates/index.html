@@ -674,13 +674,9 @@ async function mfOpen(id,tab){let o=null;if(id){const r=await api('/api/membros/
  MF.go=true;show('mf');MF.go=false;$('#bc').innerHTML=`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<a href="#" data-v="mb">Membros</a>${ico('chev-r')}<span>${o?'Editar':'Novo cadastro'}</span>`;mfTab(tab||1);foco(mfK('nome'));if(ADMIN)acessoVer(MF.id)}
 const ficha=id=>mfOpen(id);
 /* ----- Ficha do Portal aberta no formulário de membro: a Secretaria verifica, completa e conclui a conferência ou recusa ----- */
-function mfModo(f,campos){MF.ficha=f?f.id:null;const b=$('#mffic');b.hidden=!f;document.querySelectorAll('#mf .mf-chg').forEach(e=>e.classList.remove('mf-chg'));
+function mfModo(f,campos){MF.ficha=f?f.id:null;const b=$('#mffic');
  $('#mfsc').style.display=f?'none':'';$('#mfrec').hidden=!f;$('#mfsv').innerHTML=ico('check')+(f?'Concluir conferência e efetivar cadastro':'Salvar cadastro');
- if(!f){b.innerHTML='';return}
- b.innerHTML=`<b>Ficha enviada pelo membro pelo Portal</b> por ${H(f.enviada_por_nome)} em ${H(fdh(f.enviada_em))} — ${f.tipo=='novo_cadastro'?'<b>novo cadastro</b>':'<b>atualização</b> de um cadastro existente'}.<br>
- Verifique os dados, corrija o que for preciso e <b>complete as informações da Secretaria</b> (situação da membresia, cargo, como o membro chegou à igreja, histórico, observações). Depois escolha <b>Concluir conferência e efetivar cadastro</b> ou <b>Recusar ficha</b> (com justificativa). O que o membro enviou fica guardado como foi enviado; nada vale no cadastro oficial antes de você concluir a conferência.
- ${(campos||[]).length?`<br><b>Campos alterados pelo membro (destacados):</b> ${campos.map(c=>H(c.rotulo)).join(', ')}.`:(f.tipo=='novo_cadastro'?'':'<br>O membro não alterou nenhum campo pessoal.')}${f.foto_nova?'<br>O membro enviou uma <b>foto nova</b>.':''}${f.remover_foto?'<br>O membro pediu para <b>remover a foto</b>.':''}`;
- (campos||[]).forEach(c=>{const e=mfK(c.campo);if(e)(e.closest('label')||e).classList.add('mf-chg')})}
+ b.hidden=!(f&&f.remover_foto);b.innerHTML=(f&&f.remover_foto)?'O membro pediu para remover a foto atual.':''}
 async function fichaConferir(id){const r=await api('/api/portal/fichas/'+id);if(!r.ok){toast(r.j.erro||'Não foi possível abrir a ficha','err');return}const f=r.j;let o;
  if(f.tipo=='atualizacao'){const m=await api('/api/membros/'+f.membro_id);if(!m.ok){toast(m.j.erro||'Cadastro oficial não encontrado','err');return}o={...m.j,...f.dados}}
  else o={status:'Ativo',status_membresia:'',historico:[],tem_foto:false,...f.dados};
