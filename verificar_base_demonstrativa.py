@@ -48,7 +48,7 @@ def verificar(hoje=None):
             chk("todos os membros com campos obrigatórios preenchidos", q1("""SELECT count(*) n FROM membros WHERE nome IS NULL OR data_nascimento IS NULL OR sexo IS NULL OR estado_civil IS NULL
                 OR (cpf IS NULL AND NOT sem_cpf) OR telefone IS NULL OR email IS NULL OR cep IS NULL OR logradouro IS NULL OR numero IS NULL OR complemento IS NULL OR bairro IS NULL
                 OR cidade IS NULL OR uf IS NULL OR status IS NULL OR status_membresia IS NULL OR data_chegada IS NULL""")["n"] == 0)
-            chk("e-mails todos de domínio reservado (.test)", q1("SELECT count(*) n FROM membros WHERE email NOT LIKE '%@exemplo.teste'")["n"] == 0)
+            chk("e-mails todos de domínio reservado (.test)", q1("SELECT count(*) n FROM membros WHERE email NOT LIKE '%%@exemplo.teste'")["n"] == 0)
             chk("CPFs únicos", q1("SELECT count(DISTINCT cpf) n FROM membros")["n"] == 100)
             chk("100 fotografias (todas com hash de integridade)", q1("SELECT count(*) n FROM membro_foto WHERE sha256 IS NOT NULL")["n"] == 100)
             ext = q1("SELECT min(created_at)::date a,max(created_at)::date b FROM membros")
@@ -67,9 +67,9 @@ def verificar(hoje=None):
             chk("todo membro tem histórico", q1("SELECT count(*) n FROM membros m WHERE NOT EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id)")["n"] == 0)
             chk("nenhum registro de histórico antes do nascimento", q1("SELECT count(*) n FROM historico_membro h JOIN membros m ON m.id=h.membro_id WHERE h.data<=m.data_nascimento")["n"] == 0)
             chk("nenhum registro depois da data de saída", q1("SELECT count(*) n FROM historico_membro h JOIN membros m ON m.id=h.membro_id WHERE m.data_saida IS NOT NULL AND h.data>m.data_saida")["n"] == 0)
-            chk("falecidos têm registro de falecimento", q1("SELECT count(*) n FROM membros m WHERE status='Faleceu' AND NOT EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND h.descricao ILIKE 'Falecimento%')")["n"] == 0)
-            chk("desligados têm registro de desligamento", q1("SELECT count(*) n FROM membros m WHERE status='Desligado' AND NOT EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND h.descricao ILIKE 'Desligado%')")["n"] == 0)
-            chk("quem tem cargo tem registro de apresentação/consagração", q1("SELECT count(*) n FROM membros m WHERE cargo IS NOT NULL AND NOT EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND (h.descricao ILIKE 'Apresentado%' OR h.descricao ILIKE 'Consagrado%'))")["n"] == 0)
+            chk("falecidos têm registro de falecimento", q1("SELECT count(*) n FROM membros m WHERE status='Faleceu' AND NOT EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND h.descricao ILIKE 'Falecimento%%')")["n"] == 0)
+            chk("desligados têm registro de desligamento", q1("SELECT count(*) n FROM membros m WHERE status='Desligado' AND NOT EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND h.descricao ILIKE 'Desligado%%')")["n"] == 0)
+            chk("quem tem cargo tem registro de apresentação/consagração", q1("SELECT count(*) n FROM membros m WHERE cargo IS NOT NULL AND NOT EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND (h.descricao ILIKE 'Apresentado%%' OR h.descricao ILIKE 'Consagrado%%'))")["n"] == 0)
             tipos = {k: q1("SELECT count(*) n FROM historico_membro WHERE descricao ILIKE %s", (p,))["n"] for k, p in
                      dict(conversao="Conversão%", batismo="Batismo%", recebimento="Recebido%", transferencia="Transferido%", afastamento="Afastado%", retorno="Retornou%",
                           cargo="Consagrado%", desligamento="Desligado%", falecimento="Falecimento%").items()}
@@ -77,7 +77,7 @@ def verificar(hoje=None):
             ev = Counter(r["m"] for r in q("SELECT to_char(data,'YYYY-MM') m FROM historico_membro WHERE data>=%s", (ini,)))
             chk("acontecimentos em pelo menos 22 dos últimos 24 meses", len(ev) >= 22, f"{len(ev)} meses")
             apr = q1("SELECT count(*) n FROM portal_fichas WHERE situacao='aprovada'")["n"]
-            ok_ = q1("SELECT count(*) n FROM portal_fichas f JOIN membros m ON m.id=f.membro_criado_id WHERE f.situacao='aprovada' AND EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND h.secretario_nome LIKE '%via portal%')")["n"]
+            ok_ = q1("SELECT count(*) n FROM portal_fichas f JOIN membros m ON m.id=f.membro_criado_id WHERE f.situacao='aprovada' AND EXISTS(SELECT 1 FROM historico_membro h WHERE h.membro_id=m.id AND h.secretario_nome LIKE '%%via portal%%')")["n"]
             chk("fichas aprovadas: cadastro criado e histórico do portal coerentes", apr > 0 and ok_ == apr, f"{ok_} de {apr}")
         tentar("historico", historico)
 
