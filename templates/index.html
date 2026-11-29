@@ -1154,7 +1154,7 @@ $('#aglist').onclick=async e=>{const b=e.target.closest('button');if(!b||b.type=
  if(b.dataset.ad){const c=AG.dados.dias.flatMap(d=>d.compromissos).find(x=>x.id==b.dataset.ad);
   return ask('Excluir compromisso',`Excluir <b>${H(c.titulo)}</b> de ${fd(c.data)}? Esta ação não pode ser desfeita.`,'Sim, excluir',async()=>{const r=await api('/api/agenda/compromissos/'+c.id,{m:'DELETE'});if(r.ok){toast('Compromisso excluído');agenda(AG.dados.inicio)}else toast(r.j.erro||'Não foi possível excluir','err')})}
  if(b.dataset.dst){const id=+b.dataset.dst,cp=AG.dados.dias.flatMap(d=>d.compromissos).find(x=>x.id==id),ja=(AG.dados.destaques||[]).some(x=>x.id==id);
-  const r=await api('/api/agenda/destaque',{m:'PUT',b:{semana:AG.dados.inicio,compromisso_id:ja?null:id,congregacao_id:cp?cp.congregacao_id:null}});if(r.ok){toast(ja?'Destaque removido':'Evento destacado');agenda(AG.dados.inicio)}else toast(r.j.erro||'Não foi possível destacar','err')}};
+  const r=await api('/api/agenda/destaque',{m:'PUT',b:{semana:AG.dados.inicio,compromisso_id:id,destacar:!ja,congregacao_id:cp?cp.congregacao_id:null}});if(r.ok){toast(ja?'Destaque removido':'Evento destacado');agenda(AG.dados.inicio)}else toast(r.j.erro||'Não foi possível destacar','err')}};
 $('#agev').onclick=e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.ee)return formEvento(AG.ev.find(x=>x.id==b.dataset.ee));
  if(b.dataset.ed)agExcluirEv(AG.ev.find(x=>x.id==b.dataset.ed))};

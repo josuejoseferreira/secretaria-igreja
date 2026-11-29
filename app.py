@@ -2241,7 +2241,7 @@ def aniversariantes_semana(ini, cong=None):
 
 def montar_semana(c, ref, cong=None):
     """Agenda de segunda a domingo da semana de ref (da congregação escolhida ou de todas as liberadas), com o(s) evento(s) em destaque:
-    'destaques' traz um por congregação; 'destaque' é o primeiro (com uma congregação só, é o dela)."""
+    'destaques' traz todos os marcados (vários por congregação); 'destaque' é o primeiro (com uma congregação só, é o dela)."""
     ini = segunda_da_semana(ref); fim = ini + timedelta(days=6)
     por_dia = {}
     for r in compromissos_entre(c, ini, fim, cong): por_dia.setdefault(r["data"], []).append(r)
@@ -2473,6 +2473,8 @@ def excluir_evento(id):
 
 @app.put("/api/agenda/destaque")
 def definir_destaque():
+    """Vários destaques por semana/congregação. {semana, compromisso_id} destaca; {semana, compromisso_id, destacar:false} remove SÓ esse;
+    {semana, congregacao_id} sem compromisso_id continua limpando todos os destaques da semana dessa congregação."""
     d = request.get_json(silent=True) or {}
     sem = parse_data(d.get("semana"))
     if not sem: return jsonify(erro="Semana inválida."), 400
@@ -2486,8 +2488,10 @@ def definir_destaque():
         r = c.execute("SELECT data,congregacao_id FROM agenda_compromissos WHERE id=%s", (cid,)).fetchone()
         if not r or not cong_ok(r["congregacao_id"]): return jsonify(erro="Compromisso não encontrado."), 404
         if segunda_da_semana(r["data"]) != sem: return jsonify(erro="O evento em destaque precisa ser um compromisso desta semana."), 400
+        if d.get("destacar") is False:  # remove somente o destaque deste compromisso
+            c.execute("DELETE FROM agenda_destaques WHERE semana=%s AND compromisso_id=%s", (sem, cid)); return jsonify(ok=True)
         c.execute("INSERT INTO agenda_destaques(semana,compromisso_id,congregacao_id,definido_por) VALUES(%s,%s,%s,%s) "
-                  "ON CONFLICT(semana, COALESCE(congregacao_id,0)) DO UPDATE SET compromisso_id=EXCLUDED.compromisso_id,definido_por=EXCLUDED.definido_por,definido_em=now()", (sem, cid, r["congregacao_id"], session["uid"]))
+                  "ON CONFLICT(semana, compromisso_id) DO NOTHING", (sem, cid, r["congregacao_id"], session["uid"]))
     return jsonify(ok=True)
 
 def trocar_senha():

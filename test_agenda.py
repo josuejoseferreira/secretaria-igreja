@@ -200,7 +200,7 @@ id_com = db("SELECT id FROM agenda_compromissos WHERE titulo='Reunião de obreir
 t("usuário comum não move compromisso para congregação não liberada: 403", call(com, f"/api/agenda/compromissos/{id_com}", dict(data=S, titulo="Reunião de obreiros", congregacao_id=cgB), "PUT")[0] == 403)
 r = call(adm, f"/api/agenda/compromissos/{idB}/repetir", dict(dias=[5], semanas=1))[1]
 t("repetir copia na mesma congregação", r["criados"] == 1 and db("SELECT count(*) FROM agenda_compromissos WHERE titulo='Vigília da Ribeira' AND congregacao_id=%s", (cgB,))[0][0] == 2)
-# destaques: um por semana E por congregação
+# destaques por congregação (cada congregação tem os seus; o bloco seguinte cobre vários por semana)
 idA2 = comp(adm, titulo="Culto de Santa Ceia", data="2026-11-20", congregacao_id=cgA)[1]["id"]
 t("destaca na congregação A", call(adm, "/api/agenda/destaque", dict(semana=S, compromisso_id=idA2), "PUT")[0] == 200)
 t("destaca na congregação B na mesma semana (não substitui o da A)", call(adm, "/api/agenda/destaque", dict(semana=S, compromisso_id=idB), "PUT")[0] == 200)
@@ -212,6 +212,39 @@ t("remover destaque sem informar a congregação: 400", call(adm, "/api/agenda/d
 t("usuário comum não destaca compromisso de outra congregação: 404", call(com, "/api/agenda/destaque", dict(semana=S, compromisso_id=idB), "PUT")[0] == 404)
 t("usuário comum não remove destaque de outra congregação: 403", call(com, "/api/agenda/destaque", dict(semana=S, compromisso_id=None, congregacao_id=cgB), "PUT")[0] == 403)
 t("trocar o compromisso de congregação desfaz o destaque dele", call(adm, f"/api/agenda/compromissos/{idB}", dict(data=S, titulo="Vigília da Ribeira", congregacao_id=cgA), "PUT")[0] == 200 and sem_c(adm, cgB)[1]["destaque"] is None)
+# ---------- VÁRIOS DESTAQUES na mesma semana e congregação (semana própria, 01/03/2027, para não interferir nos demais testes)
+M = "2027-03-01"
+def dq(client, cid, ligar=True, semana_=M): return call(client, "/api/agenda/destaque", dict(semana=semana_, compromisso_id=cid, destacar=ligar), "PUT")
+def ids_dq(j): return {x["id"] for x in j["destaques"]}
+m1 = comp(adm, titulo="Culto Mult 1", data="2027-03-02", hora="19:00", congregacao_id=cgA)[1]["id"]
+m2 = comp(adm, titulo="Culto Mult 2", data="2027-03-04", hora="19:00", congregacao_id=cgA)[1]["id"]
+m3 = comp(adm, titulo="Culto Mult 3", data="2027-03-06", hora="09:00", congregacao_id=cgA)[1]["id"]
+m4 = comp(adm, titulo="Culto Mult 4 (mesmo dia do 3)", data="2027-03-06", hora="19:00", congregacao_id=cgA)[1]["id"]
+m5 = comp(adm, titulo="Plantão Mult 5 (sem destaque)", data="2027-03-03", congregacao_id=cgA)[1]["id"]
+r1 = comp(adm, titulo="Culto Mult B1", data="2027-03-02", hora="19:00", congregacao_id=cgB)[1]["id"]
+t("destacar o 1º evento da semana", dq(adm, m1)[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1})
+t("destacar o 2º da MESMA congregação e semana: o 1º permanece", dq(adm, m2)[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m2})
+t("destacar o 3º: os três permanecem", dq(adm, m3)[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m2, m3})
+t("destacar o 4º no MESMO DIA do 3º: ambos aparecem", dq(adm, m4)[0] == 200 and {m3, m4} <= ids_dq(sem_c(adm, cgA, M)[1]) and len(ids_dq(sem_c(adm, cgA, M)[1])) == 4)
+t("destacar o mesmo evento de novo não duplica", dq(adm, m4)[0] == 200 and db("SELECT count(*) FROM agenda_destaques WHERE compromisso_id=%s", (m4,))[0][0] == 1 and len(sem_c(adm, cgA, M)[1]["destaques"]) == 4)
+t("evento não marcado continua sem destaque", m5 not in ids_dq(sem_c(adm, cgA, M)[1]))
+t("congregação B é independente (A não perde, B tem só o dela)", dq(adm, r1)[0] == 200 and ids_dq(sem_c(adm, cgB, M)[1]) == {r1} and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m2, m3, m4})
+t("visão geral do administrador traz todos os destaques de todas as congregações", ids_dq(sem_c(adm, None, M)[1]) == {m1, m2, m3, m4, r1})
+dsh = call(adm, f"/api/agenda/datashow?data={M}&cong={cgA}")[1]; dsh_g = call(adm, f"/api/agenda/datashow?data={M}")[1]
+t("Datashow traz todos os destaques (por congregação e geral)", ids_dq(dsh) == {m1, m2, m3, m4} and ids_dq(dsh_g) == {m1, m2, m3, m4, r1})
+t("usuário comum vê só os destaques da própria congregação", ids_dq(sem_c(com, None, M)[1]) == {m1, m2, m3, m4})
+t("remover um destaque (o 2º) tira SÓ ele", dq(adm, m2, False)[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m3, m4})
+t("os demais destaques continuam, inclusive os da outra congregação", ids_dq(sem_c(adm, cgB, M)[1]) == {r1} and db("SELECT count(*) FROM agenda_destaques WHERE semana=%s", (M,))[0][0] == 4)
+t("remover destaque que não existe é inofensivo", dq(adm, m5, False)[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m3, m4})
+t("destacar de novo o removido o traz de volta sem mexer nos outros", dq(adm, m2)[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m2, m3, m4})
+t("usuário comum destaca e remove na própria congregação", dq(com, m5)[0] == 200 and m5 in ids_dq(sem_c(com, cgA, M)[1]) and dq(com, m5, False)[0] == 200 and ids_dq(sem_c(com, cgA, M)[1]) == {m1, m2, m3, m4})
+t("usuário comum não destaca nem remove destaque de outra congregação (404) e nada muda", dq(com, r1)[0] == 404 and dq(com, r1, False)[0] == 404 and ids_dq(sem_c(adm, cgB, M)[1]) == {r1})
+t("compromisso de outra semana não pode ser destacado nem removido por essa semana: 400", dq(adm, m1, True, "2027-03-08")[0] == 400 and dq(adm, m1, False, "2027-03-08")[0] == 400 and m1 in ids_dq(sem_c(adm, cgA, M)[1]))
+t("excluir um compromisso destacado remove só o destaque dele", call(adm, f"/api/agenda/compromissos/{m3}", m="DELETE")[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m2, m4} and ids_dq(sem_c(adm, cgB, M)[1]) == {r1})
+t("excluir um compromisso NÃO destacado não mexe nos destaques", call(adm, f"/api/agenda/compromissos/{m5}", m="DELETE")[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == {m1, m2, m4})
+t("limpar a semana da congregação A (modo antigo) continua funcionando e só atinge A", call(adm, "/api/agenda/destaque", dict(semana=M, compromisso_id=None, congregacao_id=cgA), "PUT")[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == set() and ids_dq(sem_c(adm, cgB, M)[1]) == {r1})
+for _i in (m1, m2, m4, r1): call(adm, f"/api/agenda/compromissos/{_i}", m="DELETE")
+t("limpeza do bloco de destaques múltiplos", db("SELECT count(*) FROM agenda_destaques WHERE semana=%s", (M,))[0][0] == 0)
 # Datashow, aniversariantes, anual, resumo
 d = call(adm, f"/api/agenda/datashow?data={S}&cong={cgA}")[1]
 t("Datashow da congregação traz o nome dela e só os compromissos dela", d["congregacao"]["nome"] == "Sede" and all(c["congregacao_id"] == cgA for x in d["dias"] for c in x["compromissos"]))
