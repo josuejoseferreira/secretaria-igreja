@@ -23,9 +23,9 @@ body{margin:0;font:1rem/1.5 var(--font);color:var(--ink);background:#EAF2FF;-web
   background:radial-gradient(900px 500px at 15% 0,rgba(59,130,246,.45),transparent 60%),linear-gradient(160deg,#0B3AA8 0,#082467 55%,#051642 100%)}
 .lx-brand::before{content:"";position:absolute;inset:auto -10% -18% -10%;height:55%;background:radial-gradient(60% 80% at 50% 100%,rgba(96,165,250,.35),transparent 70%);pointer-events:none}
 .lx-brand>*{position:relative;z-index:1}
-.lx-mark{position:absolute!important;z-index:0!important;right:-4%;bottom:6%;width:min(58%,420px);opacity:.16;color:#9CC1FF;pointer-events:none}
+.lx-mark{position:absolute!important;z-index:0!important;right:-4%;bottom:6%;width:min(58%,420px);opacity:.16;color:#fff;pointer-events:none}
 .lx-logo{display:flex;align-items:center;gap:1rem}
-.lx-logo svg{width:3.4rem;height:3.4rem;color:#3B82F6;filter:drop-shadow(0 4px 12px rgba(0,0,0,.25))}
+.lx-logo svg{width:3.4rem;height:3.4rem;color:#fff;filter:drop-shadow(0 4px 12px rgba(0,0,0,.25))}
 .lx-logo b{display:block;font-size:clamp(1.6rem,2.6vw,2.2rem);line-height:1.1;font-weight:700;letter-spacing:-.3px}
 .lx-logo span{display:block;font-size:clamp(1rem,1.5vw,1.25rem);color:#C9DBFF;margin-top:.15rem}
 .lx-rule{width:min(16rem,60%);height:3px;border-radius:3px;background:linear-gradient(90deg,#3B82F6,transparent)}
@@ -100,12 +100,13 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
-<symbol id="ch" viewBox="0 0 64 64"><path fill="currentColor" d="M29.5 2h5v5H39v4.5h-4.5V18l17 12v6h6.5v24H6V36h6.5v-6l17-12V11.5H25V7h4.5zM32 30a6 6 0 0 0-6 6v24h12V36a6 6 0 0 0-6-6zm0 4.5a2 2 0 0 1 2 2V54h-4V36.5a2 2 0 0 1 2-2z" fill-rule="evenodd"/></symbol>
+<symbol id="cruz" viewBox="0 0 64 64"><g fill="currentColor"><rect x="31.10" y="2.00" width="1.80" height="60.00"/><rect x="26.36" y="7.68" width="1.80" height="48.26"/><rect x="35.84" y="7.68" width="1.80" height="48.26"/><rect x="7.37" y="20.30" width="49.26" height="1.80"/><rect x="11.66" y="15.88" width="40.68" height="1.80"/><rect x="11.66" y="24.47" width="40.68" height="1.80"/></g></symbol>
+<symbol id="cruz-s" viewBox="0 0 64 64"><g fill="currentColor"><rect x="30.70" y="2.00" width="2.60" height="60.00"/><rect x="25.96" y="7.68" width="2.60" height="48.26"/><rect x="35.44" y="7.68" width="2.60" height="48.26"/><rect x="7.37" y="19.90" width="49.26" height="2.60"/><rect x="11.66" y="15.48" width="40.68" height="2.60"/><rect x="11.66" y="24.07" width="40.68" height="2.60"/></g></symbol>
 </defs></svg>
 <div class="lx">
   <section class="lx-brand" aria-label="Secretaria Geral">
-    <svg class="lx-mark" aria-hidden="true" viewBox="0 0 64 64"><use href="#ch"/></svg>
-    <div class="lx-logo"><svg aria-hidden="true" viewBox="0 0 64 64"><use href="#ch"/></svg><div><b>Secretaria Geral</b><span>Sistema de gestão</span></div></div>
+    <svg class="lx-mark" aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz"/></svg>
+    <div class="lx-logo"><svg aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz"/></svg><div><b>Secretaria Geral</b><span>Sistema de gestão</span></div></div>
     <div class="lx-rule"></div>
     <p class="lx-tag">Organização, fé e tecnologia caminhando <em>juntas!</em></p>
     <p class="lx-txt">Gerencie ocorrências, membros, congregações e muito mais, de forma simples e eficiente.</p>
@@ -116,7 +117,7 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
     </div>
   </section>
   <main class="lx-main"><div class="lx-card">
-    <div class="lx-ico"><svg aria-hidden="true" viewBox="0 0 64 64"><use href="#ch"/></svg></div>
+    <div class="lx-ico"><svg aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz-s"/></svg></div>
     {% if indisponivel %}
     <h1>Portal do Membro</h1>
     <div class="lx-err lx-off" role="alert"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>{{ msg }}</span></div>
