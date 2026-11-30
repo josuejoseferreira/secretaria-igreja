@@ -153,10 +153,10 @@
 <section id="mb" hidden aria-labelledby="h-mb">
   <div class="ph-page"><div class="ph-t"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-users"/></svg></span><div><h1 id="h-mb">Membros</h1><p class="s">Gerencie os membros da igreja</p></div></div>
     <div class="acts"><button type="button" class="p" id="mbn"><svg class="ic" aria-hidden="true"><use href="#i-user-plus"/></svg>Novo membro</button></div></div>
-  <div class="kpi">
-    <div class="card"><span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg></span><span class="kt"><b id="mk1">–</b><span>Total</span><span>Membros cadastrados</span></span></div>
-    <div class="card k-g"><span class="ico g"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="kt"><b id="mk2">–</b><span>Ativos</span><span id="mk2s"></span></span></div>
-    <div class="card k-o"><span class="ico o"><svg class="ic" aria-hidden="true"><use href="#i-user-x"/></svg></span><span class="kt"><b id="mk3">–</b><span>Inativos</span><span id="mk3s"></span></span></div>
+  <div class="kpi kc">
+    <div class="kw"><div class="card" tabindex="0" aria-describedby="tp-mk1"><span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg></span><span class="kt"><b id="mk1">–</b><span>Congregados ativos</span></span><span class="tipi" aria-hidden="true">i</span></div><div class="tip" role="tooltip" id="tp-mk1">Pessoas cadastradas como congregados e que continuam ativas.</div></div>
+    <div class="kw"><div class="card k-g" tabindex="0" aria-describedby="tp-mk2"><span class="ico g"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="kt"><b id="mk2">–</b><span>Membros ativos</span></span><span class="tipi" aria-hidden="true">i</span></div><div class="tip" role="tooltip" id="tp-mk2">Pessoas que pertencem ao rol de membros e estão com cadastro ativo.</div></div>
+    <div class="kw"><div class="card k-o" tabindex="0" aria-describedby="tp-mk3"><span class="ico o"><svg class="ic" aria-hidden="true"><use href="#i-user-x"/></svg></span><span class="kt"><b id="mk3">–</b><span>Inativos</span></span><span class="tipi" aria-hidden="true">i</span></div><div class="tip" role="tooltip" id="tp-mk3">Membros e congregados que não estão mais ativos.</div></div>
   </div>
   <details class="card fdet" open><summary class="card-h"><svg class="ic" aria-hidden="true"><use href="#i-filter"/></svg>Filtros<svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
     <div class="filters"><label class="srch">Nome ou CPF<input id="mfn" placeholder="Buscar por nome ou CPF..."></label><label>Status<select id="mfs"></select></label><label>Congregação<select id="mfc"></select></label><label>Status da Membresia<select id="mfm"></select></label><label>Cargo Eclesiástico<select id="mfg"></select></label>
@@ -444,8 +444,11 @@ async function meta(){M=(await api('/api/meta')).j;M.tipos.forEach(t=>T[t.slug]=
 async function painel(){const p=(await api('/api/painel')).j;$('#k1').textContent=p.mes;$('#k2').textContent=p.cong;resumo()}
 async function ocKpi(){const p=(await api('/api/painel')).j;$('#ok2').textContent=nf(p.mes);$('#ok3').textContent=nf(p.cong)}
 async function cnt(q){try{const r=await fetch('/api/membros?por=1&'+q);return r.ok?(+r.headers.get('X-Total-Count')||0):null}catch(_){return null}}
-async function mbKpi(){const [t,a,i]=await Promise.all([cnt(''),cnt('status=Ativo'),cnt('status=Inativo')]),f=x=>x==null?'–':nf(x);$('#mk1').textContent=f(t);$('#mk2').textContent=f(a);$('#mk3').textContent=f(i);
- $('#mk2s').textContent=t?pct(a,t)+'% do total':'';$('#mk3s').textContent=t?pct(i,t)+'% do total':''}
+async function mbKpi(){/* só cadastros oficiais (Membro/Congregado); fichas pendentes do portal e cadastros sem status da membresia não entram. Mesmo endpoint da lista: respeita congregações liberadas e ignora excluídos */
+ const [c,m,i]=await Promise.all([cnt('membresia=Congregado&status=Ativo'),cnt('membresia=Membro&status=Ativo'),cnt('situacao=inativos')]),f=x=>x==null?'–':nf(x);$('#mk1').textContent=f(c);$('#mk2').textContent=f(m);$('#mk3').textContent=f(i)}
+/* explicação dos cartões: passar o mouse/foco (CSS) e toque/Enter (aqui) */
+document.addEventListener('click',e=>{const w=e.target.closest('.kc .kw');document.querySelectorAll('.kc .kw.on').forEach(x=>{if(x!==w)x.classList.remove('on')});if(w)w.classList.toggle('on')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.kc .kw.on').forEach(x=>x.classList.remove('on'));else if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('.kc .card')){e.preventDefault();e.target.closest('.kw').classList.toggle('on')}});
 /* aniversariantes: Hoje / Este mês / Próximos 7 dias (consulta sem filtros, respeitando as congregações do usuário) */
 async function anKpi(){const r=await api('/api/aniversariantes');if(!r.ok){['ak1','ak2','ak3'].forEach(i=>$('#'+i).textContent='–');return}
  const n=new Date(),h0=new Date(n.getFullYear(),n.getMonth(),n.getDate());let hoje=0,mes=0,prox=0;
@@ -579,7 +582,7 @@ const ROTE={cep:'CEP',logradouro:'Rua / Logradouro',numero:'Número',complemento
 let MPG=1,MPOR=POR,MTOT=0,AQ='',ANIV_INI=false;
 const ops=(arr,vazio)=>(vazio!=null?`<option value="">${vazio}</option>`:'')+arr.map(x=>`<option value="${H(x)}">${H(x)}</option>`).join('');
 function prepM(){const k=M.membros,set=(id,h)=>{const v=$(id).value;$(id).innerHTML=h;$(id).value=v};
- set('#mfs',ops(k.status,'Todos'));set('#mfm',ops(k.membresia,'Todos')+'<option value="sem">Sem status definido</option>');set('#mfg',ops(k.cargos,'Todos'));
+ set('#mfs',ops(k.status,'Todos'));set('#mfm',ops(k.membresia,'Todos'));set('#mfg',ops(k.cargos,'Todos'));
  const cg='<option value="">Todas</option>'+M.todas.map(c=>`<option value="${c.id}">${H(c.nome)}</option>`).join('');set('#mfc',cg);set('#acong',cg);
  set('#ames','<option value="">Todos</option>'+MESES.map((m,i)=>`<option value="${i+1}">${m}</option>`).join(''));
  const rv=$('#rld').value;$('#rld').innerHTML='<optgroup label="Ocorrências"><option value="oc:todas">Todas as ocorrências</option>'+M.tipos.map(t=>`<option value="oc:${t.slug}">${H(t.nome)}</option>`).join('')+'</optgroup><optgroup label="Membros"><option value="membros">Membros ativos</option><option value="congregados">Congregados ativos</option><option value="geral">Geral (membros + congregados)</option></optgroup><optgroup label="Cargo eclesiástico (membros ativos)"><option value="cargo:todos">Geral (todos os cargos)</option>'+k.cargos.map(c=>`<option value="cargo:${H(c)}">${H(c)}</option>`).join('')+'</optgroup>';$('#rld').value=rv||'oc:todas'}

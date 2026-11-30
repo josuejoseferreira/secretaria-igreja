@@ -788,6 +788,7 @@ def membros():
     if not g.admin:   # usuário comum: suas congregações + cadastros novos do portal ainda sem congregação/status
         w.append("(m.congregacao_id = ANY(%s::int[]) OR (m.congregacao_id IS NULL AND m.status_membresia IS NULL))"); p.append(list(g.congs))
     if a.get("status"): w.append("m.status=%s"); p.append(a["status"])
+    if a.get("situacao") == "inativos": w.append("m.status <> 'Ativo' AND m.status_membresia IS NOT NULL")   # cartão Inativos: Membro/Congregado oficial cuja situação não é mais Ativo (cadastro sem status da membresia = ainda não oficial)
     if a.get("cong"): w.append("m.congregacao_id=%s"); p.append(_int(a["cong"]))
     if a.get("membresia") == "sem": w.append("m.status_membresia IS NULL")   # cadastros do portal aguardando a secretaria definir
     elif a.get("membresia"): w.append("m.status_membresia=%s"); p.append(a["membresia"])

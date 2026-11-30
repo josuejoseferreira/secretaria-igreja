@@ -233,6 +233,40 @@ for k in ("complemento", "bairro", "cidade", "uf", "cep", "logradouro", "data_na
     t(f"{k} obrigatório", novo(nome="Falta " + k, **{k: ""})[0] == 400)
 t("CPF inválido continua recusado", novo(nome="CPF ruim", cpf="111.111.111-11")[0] == 400)
 
+# 9b) cartões da tela de Membros: Congregados ativos | Membros ativos | Inativos (mesmo endpoint da lista, sem duplicidade)
+kc = cong("Indicadores")
+def kn(q, client=cl):
+    r = client.get("/api/membros?por=1&" + q); return int(r.headers["X-Total-Count"])
+def card(client=cl, extra=""):
+    return (kn("membresia=Congregado&status=Ativo" + extra, client), kn("membresia=Membro&status=Ativo" + extra, client), kn("situacao=inativos" + extra, client))
+for nome, st, mb_ in [("K Cong Ativo 1", "Ativo", "Congregado"), ("K Cong Ativo 2", "Ativo", "Congregado"),
+                      ("K Memb Ativo 1", "Ativo", "Membro"), ("K Memb Ativo 2", "Ativo", "Membro"), ("K Memb Ativo 3", "Ativo", "Membro"),
+                      ("K Inativo Membro", "Inativo", "Membro"), ("K Desligado Cong", "Desligado", "Congregado"),
+                      ("K Faleceu Membro", "Faleceu", "Membro"), ("K Disciplinado Membro", "Disciplinado", "Membro")]:
+    assert novo(nome=nome, status=st, status_membresia=mb_, congregacao_id=kc)[0] == 201, nome
+ext = f"&cong={kc}"
+t("cartão 1 Congregados ativos = Congregado + situação Ativo (2)", card(extra=ext)[0] == 2)
+t("cartão 2 Membros ativos = Membro + situação Ativo (3)", card(extra=ext)[1] == 3)
+t("cartão 3 Inativos = Membro/Congregado com situação diferente de Ativo, inclusive Desligado/Faleceu/Disciplinado (4)", card(extra=ext)[2] == 4)
+t("sem duplicidade: ativos + inativos = total de cadastros da congregação (9) e cada pessoa cai em um só cartão", sum(card(extra=ext)) == 9 == kn("x=1" + ext))
+t("os mesmos números da lista filtrada (nome/status/membresia)", len(lst(f"?cong={kc}&membresia=Congregado&status=Ativo")) == 2 and len(lst(f"?cong={kc}&membresia=Membro&status=Ativo")) == 3)
+s_, r_ = novo(nome="K Excluido", status="Ativo", status_membresia="Membro", congregacao_id=kc); kex = r_["id"]
+antes_k = card(extra=ext); t("cadastro novo entra no cartão (Membros ativos +1)", antes_k == (2, 4, 4))
+t("excluir (arquivar) o cadastro o tira do cartão", call(f"/api/membros/{kex}", m="DELETE")[0] in (200, 204) and card(extra=ext) == (2, 3, 4))
+t("o filtro Inativos não conta cadastro sem status da membresia (aguardando a Secretaria)", kn("situacao=inativos&membresia=sem" + ext) == 0)
+with psycopg.connect(url) as c:
+    uid_k = c.execute("INSERT INTO usuarios(nome,login,senha_hash,perfil) VALUES('Secretário Indicadores','sec2',%s,'usuario') RETURNING id", (A.generate_password_hash("senha-sec-123"),)).fetchone()[0]
+    c.execute("INSERT INTO usuario_congregacoes(usuario_id,congregacao_id) VALUES(%s,%s)", (uid_k, kc))
+c4 = A.app.test_client(); entrar(c4, "sec2", "senha-sec-123")
+t("usuário comum: os cartões contam só as congregações liberadas para ele", card(c4) == (2, 3, 4) and card(c4) != card(cl))
+t("usuário comum não enxerga congregação alheia pelos cartões", card(c4, f"&cong={mz}") == (0, 0, 0))
+html_idx = cl.get("/").data.decode()
+t("tela de Membros: ordem Congregados ativos → Membros ativos → Inativos, com as 3 explicações", html_idx.find("Congregados ativos</span></span><span class=\"tipi\"") != -1
+  and html_idx.index("id=\"mk1\"") < html_idx.index("id=\"mk2\"") < html_idx.index("id=\"mk3\"")
+  and all(x in html_idx for x in ["Pessoas cadastradas como congregados e que continuam ativas.", "Pessoas que pertencem ao rol de membros e estão com cadastro ativo.", "Membros e congregados que não estão mais ativos."]))
+t("cartões mantêm os ícones originais (usuários, check, usuário-x)", all(x in html_idx for x in ['id="mk1"', '#i-users', '#i-check', '#i-user-x']))
+t("filtro Status da Membresia sem 'Sem status definido' (Todos/Membro/Congregado)", "Sem status definido" not in html_idx and meta["membresia"] == ["Membro", "Congregado"])
+
 # 10) migrations preservam dados
 antes = db("SELECT (SELECT count(*) FROM membros),(SELECT count(*) FROM historico_membro)")[0]; A.init_db()
 t("migrate repetido preserva membros e histórico", db("SELECT (SELECT count(*) FROM membros),(SELECT count(*) FROM historico_membro)")[0] == antes)
