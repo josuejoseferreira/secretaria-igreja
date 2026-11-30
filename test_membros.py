@@ -267,6 +267,18 @@ t("tela de Membros: ordem Congregados ativos → Membros ativos → Inativos, co
 t("cartões mantêm os ícones originais (usuários, check, usuário-x)", all(x in html_idx for x in ['id="mk1"', '#i-users', '#i-check', '#i-user-x']))
 t("filtro Status da Membresia sem 'Sem status definido' (Todos/Membro/Congregado)", "Sem status definido" not in html_idx and meta["membresia"] == ["Membro", "Congregado"])
 
+# 9c) Início > Resumo dos membros: mesmos 3 cartões da aba Membros (mesma lógica, sem consulta própria)
+ini = html_idx[html_idx.index('id="rm-sit"'):html_idx.index('id="rm-sex"')]
+t("Início: bloco de situação usa o mesmo padrão compacto (kpi kc) da aba Membros", 'class="kpi kc" id="rm-sit"' in html_idx and "stats s3" not in html_idx)
+t("Início: ordem Congregados ativos → Membros ativos → Inativos", ini.index('id="ik1"') < ini.index('id="ik2"') < ini.index('id="ik3"') and ini.index("Congregados ativos") < ini.index("Membros ativos") < ini.index("Inativos"))
+t("Início: mesmos ícones e cores dos cartões da aba Membros", ini.index("#i-users") < ini.index("#i-check") < ini.index("#i-user-x") and 'card k-g' in ini and 'card k-o' in ini)
+TIPS = ["Pessoas cadastradas como congregados e que continuam ativas.", "Pessoas que pertencem ao rol de membros e estão com cadastro ativo.", "Membros e congregados que não estão mais ativos."]
+t("Início: mesmas 3 explicações (tooltip) da aba Membros, 1 vez em cada tela", all(ini.count(x) == 1 and html_idx.count(x) == 2 for x in TIPS) and ini.count('role="tooltip"') == 3 and ini.count('tabindex="0"') == 3)
+t("Início e Membros calculam pela MESMA função (uma só definição das consultas)", html_idx.count("membresia=Congregado&status=Ativo") == 1 and html_idx.count("membresia=Membro&status=Ativo") == 1 and html_idx.count("situacao=inativos") == 1
+  and "kcFill('ik')" in html_idx and "kcFill('mk')" in html_idx)
+t("Início: Sexo, Faixa etária e cartões do topo continuam; tiles antigos de Situação saíram", all(x in html_idx for x in ['id="rm-sex"', 'id="rm-fx"', 'id="k1"', 'id="k2"', 'id="k3"']) and "tile('Ativos'" not in html_idx)
+t("valores do Início = valores da aba Membros (mesmas 3 consultas, mesma visibilidade) para admin e usuário comum", card() == (kn("membresia=Congregado&status=Ativo"), kn("membresia=Membro&status=Ativo"), kn("situacao=inativos")) and card(c4) == (2, 3, 4))
+
 # 10) migrations preservam dados
 antes = db("SELECT (SELECT count(*) FROM membros),(SELECT count(*) FROM historico_membro)")[0]; A.init_db()
 t("migrate repetido preserva membros e histórico", db("SELECT (SELECT count(*) FROM membros),(SELECT count(*) FROM historico_membro)")[0] == antes)

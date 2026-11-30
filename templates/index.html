@@ -117,7 +117,11 @@
     <div class="rm-h"><h2 id="rm-t"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Resumo dos membros</h2><span class="hint">Considera apenas cadastros com Status Ativo</span></div>
     <div id="rm-er" class="alert" role="alert"></div>
     <h3 class="sub">Situação</h3>
-    <div class="stats s3" id="rm-sit"></div>
+    <div class="kpi kc" id="rm-sit">
+      <div class="kw"><div class="card" tabindex="0" aria-describedby="tp-ik1"><span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg></span><span class="kt"><b id="ik1">–</b><span>Congregados ativos</span></span><span class="tipi" aria-hidden="true">i</span></div><div class="tip" role="tooltip" id="tp-ik1">Pessoas cadastradas como congregados e que continuam ativas.</div></div>
+      <div class="kw"><div class="card k-g" tabindex="0" aria-describedby="tp-ik2"><span class="ico g"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="kt"><b id="ik2">–</b><span>Membros ativos</span></span><span class="tipi" aria-hidden="true">i</span></div><div class="tip" role="tooltip" id="tp-ik2">Pessoas que pertencem ao rol de membros e estão com cadastro ativo.</div></div>
+      <div class="kw"><div class="card k-o" tabindex="0" aria-describedby="tp-ik3"><span class="ico o"><svg class="ic" aria-hidden="true"><use href="#i-user-x"/></svg></span><span class="kt"><b id="ik3">–</b><span>Inativos</span></span><span class="tipi" aria-hidden="true">i</span></div><div class="tip" role="tooltip" id="tp-ik3">Membros e congregados que não estão mais ativos.</div></div>
+    </div>
     <h3 class="sub">Sexo</h3>
     <div class="stats s2" id="rm-sex"></div>
     <h3 class="sub"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Faixa etária</h3>
@@ -444,8 +448,10 @@ async function meta(){M=(await api('/api/meta')).j;M.tipos.forEach(t=>T[t.slug]=
 async function painel(){const p=(await api('/api/painel')).j;$('#k1').textContent=p.mes;$('#k2').textContent=p.cong;resumo()}
 async function ocKpi(){const p=(await api('/api/painel')).j;$('#ok2').textContent=nf(p.mes);$('#ok3').textContent=nf(p.cong)}
 async function cnt(q){try{const r=await fetch('/api/membros?por=1&'+q);return r.ok?(+r.headers.get('X-Total-Count')||0):null}catch(_){return null}}
-async function mbKpi(){/* só cadastros oficiais (Membro/Congregado); fichas pendentes do portal e cadastros sem status da membresia não entram. Mesmo endpoint da lista: respeita congregações liberadas e ignora excluídos */
- const [c,m,i]=await Promise.all([cnt('membresia=Congregado&status=Ativo'),cnt('membresia=Membro&status=Ativo'),cnt('situacao=inativos')]),f=x=>x==null?'–':nf(x);$('#mk1').textContent=f(c);$('#mk2').textContent=f(m);$('#mk3').textContent=f(i)}
+/* números dos 3 cartões (Membros e Início usam ESTA mesma função): só cadastros oficiais (Membro/Congregado); fichas pendentes do portal e cadastros sem status da membresia não entram. Mesmo endpoint da lista: respeita congregações liberadas e ignora excluídos */
+function kcNums(){return Promise.all([cnt('membresia=Congregado&status=Ativo'),cnt('membresia=Membro&status=Ativo'),cnt('situacao=inativos')])}
+async function kcFill(p){const v=await kcNums(),f=x=>x==null?'–':nf(x);v.forEach((x,i)=>{$('#'+p+(i+1)).textContent=f(x)})}
+function mbKpi(){return kcFill('mk')}
 /* explicação dos cartões: passar o mouse/foco (CSS) e toque/Enter (aqui) */
 document.addEventListener('click',e=>{const w=e.target.closest('.kc .kw');document.querySelectorAll('.kc .kw.on').forEach(x=>{if(x!==w)x.classList.remove('on')});if(w)w.classList.toggle('on')});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.kc .kw.on').forEach(x=>x.classList.remove('on'));else if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('.kc .card')){e.preventDefault();e.target.closest('.kw').classList.toggle('on')}});
@@ -462,11 +468,10 @@ const tile=(l,n,sub,p,cl='',ic='')=>`<div class="stat ${cl}${ic?'':' ni'}">${ic?
 /* paginação numerada (1 … 4 5 6 … 20) */
 function pgnums(cur,tot){const set=new Set([1,tot,cur-1,cur,cur+1]),n=[...set].filter(x=>x>=1&&x<=tot).sort((a,b)=>a-b);let h='',ult=0;n.forEach(x=>{if(x-ult>1)h+='<span class="gap" aria-hidden="true">…</span>';h+=`<button type="button" data-p="${x}" class="${x==cur?'on':''}" ${x==cur?'aria-current="page"':''} aria-label="Página ${x}">${x}</button>`;ult=x});return h}
 const ini=n=>H((n||'?').trim().slice(0,1).toUpperCase()),avc=n=>['','c2','c3','c4'][[...String(n||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%4];
-async function resumo(){const er=$('#rm-er');let r;try{r=await api('/api/painel/membros')}catch(_){r={ok:false,j:{}}}
+async function resumo(){kcFill('ik');const er=$('#rm-er');let r;try{r=await api('/api/painel/membros')}catch(_){r={ok:false,j:{}}}
  if(!r.ok){er.textContent='Não foi possível carregar o resumo dos membros. Se o sistema acabou de ser atualizado, rode "python app.py migrate" e reinicie.';return}er.textContent='';
  const d=r.j,a=d.ativos,comSexo=a-d.sem_sexo,comNasc=a-d.sem_nascimento;
  $('#k3').textContent=nf(a);
- $('#rm-sit').innerHTML=tile('Ativos',a,'cadastros com Status Ativo',a?100:0,'s-b','users')+tile('Membros',d.membros,pct(d.membros,a)+'% dos ativos',pct(d.membros,a),'s-v','user')+tile('Congregados',d.congregados,pct(d.congregados,a)+'% dos ativos',pct(d.congregados,a),'s-g','church');
  $('#rm-sex').innerHTML=tile('Mulheres',d.mulheres,pct(d.mulheres,comSexo)+'%',pct(d.mulheres,comSexo),'s-p','venus')+tile('Homens',d.homens,pct(d.homens,comSexo)+'%',pct(d.homens,comSexo),'s-b','mars');
  $('#rm-fx').innerHTML=d.faixas.map((f,i)=>tile(f.nome,f.total,`${f.ate==null?f.de+' anos ou mais':f.de+' a '+f.ate+' anos'} · ${pct(f.total,comNasc)}%`,pct(f.total,comNasc),['s-b','s-v','s-g','s-o','s-p'][i])).join('');
  const n=[];if(d.sem_nascimento)n.push(`${nf(d.sem_nascimento)} sem data de nascimento (fora das faixas etárias)`);if(d.sem_sexo)n.push(`${nf(d.sem_sexo)} sem sexo informado`);
