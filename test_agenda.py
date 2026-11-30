@@ -245,6 +245,28 @@ t("excluir um compromisso NÃO destacado não mexe nos destaques", call(adm, f"/
 t("limpar a semana da congregação A (modo antigo) continua funcionando e só atinge A", call(adm, "/api/agenda/destaque", dict(semana=M, compromisso_id=None, congregacao_id=cgA), "PUT")[0] == 200 and ids_dq(sem_c(adm, cgA, M)[1]) == set() and ids_dq(sem_c(adm, cgB, M)[1]) == {r1})
 for _i in (m1, m2, m4, r1): call(adm, f"/api/agenda/compromissos/{_i}", m="DELETE")
 t("limpeza do bloco de destaques múltiplos", db("SELECT count(*) FROM agenda_destaques WHERE semana=%s", (M,))[0][0] == 0)
+# ---------- migration 023 (índice de destaques): aplica, é idempotente e preserva os destaques já cadastrados
+IDX = "SELECT indexname FROM pg_indexes WHERE tablename='agenda_destaques' AND indexname IN ('agenda_destaques_unico','agenda_destaques_compromisso_unico') ORDER BY 1"
+t("023 registrada e índices corretos (novo existe, antigo não)", db("SELECT 1 FROM schema_migrations WHERE arquivo='023_agenda_destaques_multiplos.sql'") and [r[0] for r in db(IDX)] == ["agenda_destaques_compromisso_unico"])
+N = "2027-03-15"
+n1 = comp(adm, titulo="Culto Mig 1", data="2027-03-16", congregacao_id=cgA)[1]["id"]
+n2 = comp(adm, titulo="Culto Mig B", data="2027-03-17", congregacao_id=cgB)[1]["id"]
+n3 = comp(adm, titulo="Culto Mig 3", data="2027-03-18", congregacao_id=cgA)[1]["id"]
+dq(adm, n1, True, N); dq(adm, n2, True, N)
+# simula o banco de produção ANTES da 023: índice antigo (um destaque por semana e congregação) e 023 ainda não registrada
+with psycopg.connect(url) as _c:
+    _c.execute("DROP INDEX agenda_destaques_compromisso_unico")
+    _c.execute("CREATE UNIQUE INDEX agenda_destaques_unico ON agenda_destaques(semana, COALESCE(congregacao_id, 0))")
+    _c.execute("DELETE FROM schema_migrations WHERE arquivo='023_agenda_destaques_multiplos.sql'")
+antes = db("SELECT semana, compromisso_id, congregacao_id FROM agenda_destaques ORDER BY compromisso_id")
+t("antes da 023 o destaque único por congregação ainda vale (por isso a migration é obrigatória)", call(adm, "/api/agenda/destaque", dict(semana=N, compromisso_id=n3), "PUT")[0] != 200 and ids_dq(sem_c(adm, cgA, N)[1]) == {n1})
+A.init_db()
+t("init_db aplica a 023 e a registra", db("SELECT count(*) FROM schema_migrations WHERE arquivo='023_agenda_destaques_multiplos.sql'")[0][0] == 1 and [r[0] for r in db(IDX)] == ["agenda_destaques_compromisso_unico"])
+t("destaques já cadastrados preservados pela 023", db("SELECT semana, compromisso_id, congregacao_id FROM agenda_destaques ORDER BY compromisso_id") == antes and len(antes) >= 2)
+t("depois da 023 a mesma congregação aceita o 2º destaque na semana", call(adm, "/api/agenda/destaque", dict(semana=N, compromisso_id=n3), "PUT")[0] == 200 and ids_dq(sem_c(adm, cgA, N)[1]) == {n1, n3} and ids_dq(sem_c(adm, cgB, N)[1]) == {n2})
+A.init_db()
+t("migrate repetido: sem duplicar índice nem registro e sem perder destaques", db("SELECT count(*) FROM schema_migrations WHERE arquivo='023_agenda_destaques_multiplos.sql'")[0][0] == 1 and [r[0] for r in db(IDX)] == ["agenda_destaques_compromisso_unico"] and db("SELECT count(*) FROM agenda_destaques WHERE semana=%s", (N,))[0][0] == 3)
+for _i in (n1, n2, n3): call(adm, f"/api/agenda/compromissos/{_i}", m="DELETE")
 # Datashow, aniversariantes, anual, resumo
 d = call(adm, f"/api/agenda/datashow?data={S}&cong={cgA}")[1]
 t("Datashow da congregação traz o nome dela e só os compromissos dela", d["congregacao"]["nome"] == "Sede" and all(c["congregacao_id"] == cgA for x in d["dias"] for c in x["compromissos"]))

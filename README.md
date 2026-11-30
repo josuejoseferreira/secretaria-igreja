@@ -49,7 +49,7 @@ Usa **somente** `TEST_DATABASE_URL` (o nome do banco precisa terminar em `_test`
 ## 9. Preparado para publicação futura (nada foi publicado)
 - **GitHub:** `.gitignore` já exclui `.env`, `.venv`, dumps e logs.
 - **Render:** `gunicorn app:app`, lê `PORT`, `HOST=0.0.0.0`, `COOKIE_SECURE=1`, debug desligado, rota `/health`. Migrations por comando controlado (`python app.py migrate`), nunca no start.
-- **Neon:** `DATABASE_URL` pooled (com `sslmode=require`) para o app; `DATABASE_URL_DIRECT` (conexão direta) usada só pelo `migrate`.
+- **Neon:** o banco principal é `secretaria_demo` (o antigo `neondb` não é mais usado). `DATABASE_URL` pooled (com `sslmode=require`) para o app; `DATABASE_URL_DIRECT` (conexão direta, também em `secretaria_demo`) usada só pelo `migrate`. Confira as variáveis no painel do Render: o `.env` não vai para o deploy.
 
 ## 10. Backup
     pg_dump -U postgres -Fc secretaria > backup.dump
@@ -107,7 +107,7 @@ Como funciona a segurança:
 - Usuário comum precisa ter ao menos uma congregação. Membros sem congregação só aparecem para administradores.
 - A migration `006_usuarios_permissoes.sql` converte perfis antigos (ex.: `secretario`) em usuário comum **sem congregação liberada**: depois de atualizar, entre como administrador e libere as congregações de cada um.
 - Teste automático: `python test_usuarios.py` (usa o banco `_test`).
-- **Produção (Render/Neon):** o deploy **não** roda migrations sozinho. Depois de publicar uma versão nova, rode `python app.py migrate` apontando para o banco do Neon (use `DATABASE_URL_DIRECT` com a conexão direta). Sem isso, telas novas dão "Erro interno" ou "banco desatualizado".
+- **Produção (Render/Neon):** o deploy **não** roda migrations sozinho. Depois de publicar uma versão nova, rode `python app.py migrate` apontando para o banco `secretaria_demo` do Neon (use `DATABASE_URL_DIRECT` com a conexão direta; confira com `python app.py check`, que lista migrations pendentes). Sem isso, telas novas dão "Erro interno" ou "banco desatualizado".
 
 ## 15. Portal do Membro (atualização cadastral pelo próprio membro)
 
