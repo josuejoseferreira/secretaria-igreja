@@ -782,6 +782,204 @@ def validar_historico(lista):
         if dt and dt.year >= 1900 and desc and len(desc) <= 5000: out.append((dt, desc))
     return out, erros
 
+# ---------- Número de identificação da igreja (Fase 1) ----------
+# Número oficial do membro nas fichas físicas e históricas; NÃO é o id interno do banco. Texto (preserva zeros à esquerda),
+# único em toda a igreja, só o Administrador atribui/edita e toda mudança vai para a auditoria.
+NUMID_ROT = "Número de identificação da igreja"
+NUMID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9./-]{0,19}")
+NUMID_LOCK = 7210024   # chave do bloqueio de aviso (advisory lock) que serializa quem atribui números
+
+def normalizar_numid(x):
+    """Texto digitado -> (valor, erro). Só remove espaços das pontas: nunca mexe em zeros, letras ou tamanho."""
+    if x is None: return None, None
+    if not isinstance(x, str): return None, f"{NUMID_ROT}: valor inválido."
+    t = x.strip()
+    if not t: return None, None
+    if not NUMID_RE.fullmatch(t): return None, f"{NUMID_ROT}: use de 1 a 20 caracteres (letras, números, ponto, barra ou hífen), sem espaços."
+    return t, None
+
+def calcular_proximo_numid(maior):
+    """Próximo da sequência a partir do MAIOR número puramente numérico já usado ('0120' -> '0121'). Preserva a largura dos zeros."""
+    return None if maior is None else str(int(maior) + 1).zfill(len(maior))
+
+def proximo_numid(c):
+    """Maior número numérico já usado na igreja (atribuído à mão ou não, inclusive de cadastros excluídos) + 1; None se ainda não há nenhum."""
+    r = c.execute("""SELECT numero_identificacao n FROM membros WHERE numero_identificacao ~ '^[0-9]+$'
+                     ORDER BY length(ltrim(numero_identificacao,'0')) DESC, ltrim(numero_identificacao,'0') DESC, length(numero_identificacao) DESC LIMIT 1""").fetchone()
+    return calcular_proximo_numid(r["n"] if r else None)
+
+def _erro_numid(msg, status=400):
+    return jsonify(erros=[dict(msg=msg, campo="numero_identificacao")]), status
+
+def resolver_numid(c, d, atual, novo):
+    """Decide o número gravado neste salvamento. Retorna (valor, modo, resposta_de_erro).
+    valor None = não mexer no número. modo = 'manual' ou 'automatica'. Chamar DENTRO da transação, antes de gravar o cadastro.
+    Atribuir ou editar é só do Administrador (o servidor decide; o navegador só esconde o campo). Qualquer pedido de outro perfil é
+    negado e registrado. Número já atribuído nunca é trocado sozinho nem apagado. A reserva é segura: o bloqueio de aviso
+    serializa quem gera/grava números e o índice único é a barreira final."""
+    atual = atual or {}
+    atual_num = atual.get("numero_identificacao")
+    auto = d.get("numero_auto") is True
+    presente = "numero_identificacao" in d   # campo ausente = "não mexer"; só um valor enviado (mesmo vazio) conta como pedido
+    val, er = normalizar_numid(d.get("numero_identificacao"))
+    if not g.admin:
+        pede = auto or (presente and (bool(er) or (val or "").upper() != (atual_num or "").upper()))
+        if novo:
+            audit(c, "membro_identificacao_negada", "membros", None, resultado="negado", motivo="Cadastro novo por usuário que não é administrador")
+            return None, None, _erro_numid("O número de identificação é obrigatório em todo novo cadastro e só o Administrador pode atribuí-lo. Peça ao Administrador para cadastrar este membro.", 403)
+        if pede:
+            audit(c, "membro_identificacao_negada", "membros", atual.get("id"), resultado="negado", motivo="Tentativa de atribuir ou alterar o número sem ser administrador")
+            return None, None, _erro_numid("Somente o Administrador pode atribuir ou alterar o número de identificação.", 403)
+        return None, None, None
+    if er: return None, None, _erro_numid(er)
+    if not presente and not auto:
+        return (None, None, _erro_numid(f"{NUMID_ROT}: campo obrigatório.")) if novo else (None, None, None)
+    c.execute("SELECT pg_advisory_xact_lock(%s)", (NUMID_LOCK,))
+    if auto:
+        if atual_num: return None, None, _erro_numid("Este cadastro já tem número de identificação. Desmarque “Gerar próximo número automaticamente”: um número já atribuído nunca é trocado sozinho.")
+        n = proximo_numid(c)
+        if not n: return None, None, _erro_numid("Ainda não há número numérico na sequência da igreja. Informe o primeiro número manualmente.", 409)
+        return n, "automatica", None
+    if val is None:
+        if atual_num: return None, None, _erro_numid("O número de identificação já atribuído não pode ser apagado. Para corrigir, informe o novo número.")
+        if novo: return None, None, _erro_numid(f"{NUMID_ROT}: campo obrigatório.")
+        return None, None, None   # cadastro antigo sem número: regularização gradual, não bloqueia a edição dos demais dados
+    if val == atual_num: return None, None, None
+    dup = c.execute("SELECT id,nome FROM membros WHERE upper(numero_identificacao)=upper(%s) AND id IS DISTINCT FROM %s", (val, atual.get("id"))).fetchone()
+    if dup: return None, None, _erro_numid(f"O número {val} já está atribuído a outro cadastro ({dup['nome']}). Não é permitido repetir números na igreja.", 409)
+    return val, "manual", None
+
+def auditar_numid(c, mid, antes, depois, modo):
+    """Registro dedicado (valor anterior, novo valor, responsável e data saem da própria linha da auditoria)."""
+    audit(c, "membro_identificacao_atribuida" if not antes else "membro_identificacao_alterada", "membros", mid,
+          antes=dict(numero_identificacao=antes), depois=dict(numero_identificacao=depois, origem=modo))
+
+MSG_NUMID_CONFLITO = "Este número acabou de ser atribuído a outro cadastro (gravação simultânea). Nada foi sobrescrito: tente novamente."
+
+def conflito_unico(e):
+    """UniqueViolation do índice do número de identificação? (o do CPF continua com a mensagem própria)"""
+    return getattr(getattr(e, "diag", None), "constraint_name", "") == "ux_membros_numero_identificacao"
+
+@app.get("/api/membros/identificacao/proximo")
+@so_admin
+def numid_proximo():
+    """Mostra a sugestão do próximo número. NÃO reserva: a reserva acontece no salvamento, dentro da transação."""
+    with conn() as c: n = proximo_numid(c)
+    if not n: return jsonify(erro="Ainda não há número numérico na sequência da igreja. Informe o primeiro número manualmente."), 409
+    return jsonify(proximo=n)
+
+# ---------- Carteirinhas (Fase 2) ----------
+# Só o Administrador vê, seleciona e emite (decisão do projeto): TODAS as rotas abaixo usam @so_admin, checado no servidor.
+# Lista = membros ATIVOS (status Ativo + status da membresia "Membro", a mesma definição do cartão "Membros ativos" da tela de Membros).
+# "Com carteirinha" = o membro consta em pelo menos uma emissão. Emitir exige membro ativo E número de identificação atribuído.
+CART_LOCK = 7210025           # bloqueio de aviso: serializa a geração (numeração do nome do arquivo sem repetir)
+CART_MAX_LOTE = 500
+CART_ATIVOS = "m.excluido_em IS NULL AND m.status='Ativo' AND m.status_membresia='Membro'"
+CART_TEM = "EXISTS(SELECT 1 FROM carteirinha_emissoes e WHERE e.membro_id=m.id)"
+CART_CARGO = "COALESCE(NULLIF(m.cargo,''),'Membro')"   # membro sem cargo eclesiástico aparece como "Membro" (como na especificação)
+
+def _cart_filtro(a):
+    w, p = [CART_ATIVOS], []
+    if a.get("cong"): w.append("m.congregacao_id=%s"); p.append(_int(a["cong"]))
+    if a.get("cargo") == "Membro": w.append("COALESCE(m.cargo,'')=''")
+    elif a.get("cargo"): w.append("m.cargo=%s"); p.append(a["cargo"])
+    if a.get("situacao") == "sem": w.append("NOT " + CART_TEM)
+    elif a.get("situacao") == "com": w.append(CART_TEM)
+    q = (a.get("nome") or "").strip()
+    if q:
+        w.append("(m.nome_busca LIKE '%%'||f_unaccent(%s)||'%%' OR upper(m.numero_identificacao) LIKE '%%'||upper(%s)||'%%')"); p += [q, q]
+    return w, p
+
+@app.get("/api/carteirinhas/resumo")
+@so_admin
+def cart_resumo():
+    with conn() as c:
+        r = c.execute("SELECT count(*) ativos, count(*) FILTER (WHERE " + CART_TEM + ") com FROM membros m WHERE " + CART_ATIVOS).fetchone()
+    return jsonify(ativos=r["ativos"], com=r["com"], sem=r["ativos"] - r["com"])
+
+@app.get("/api/carteirinhas")
+@so_admin
+def cart_lista():
+    a = request.args; w, p = _cart_filtro(a)
+    por = min(max(_int(a.get("por")), 0), 200) or 20; pag = max(_int(a.get("pagina"), 1), 1)
+    jn = "FROM membros m LEFT JOIN congregacoes cg ON cg.id=m.congregacao_id WHERE " + " AND ".join(w)
+    with conn() as c:
+        total = c.execute("SELECT count(*) n " + jn, p).fetchone()["n"]
+        rows = c.execute("SELECT m.id,m.numero_identificacao,m.nome,cg.nome congregacao," + CART_CARGO + " cargo," + CART_TEM + " tem_cartao " + jn
+                         + f" ORDER BY m.nome_busca,m.id LIMIT {por} OFFSET {(pag - 1) * por}", p).fetchall()
+    resp = jsonify(rows); resp.headers["X-Total-Count"] = str(total)
+    return resp
+
+@app.get("/api/carteirinhas/ids")
+@so_admin
+def cart_ids():
+    """Ids selecionáveis (membro ativo COM número de identificação) dos filtros informados — para 'Selecionar todos sem cartão'.
+    Quem está sem número não é selecionado (não pode receber carteirinha); a contagem volta para avisar a secretaria."""
+    w, p = _cart_filtro(request.args)
+    with conn() as c:
+        rows = c.execute("SELECT m.id,m.numero_identificacao FROM membros m WHERE " + " AND ".join(w) + " ORDER BY m.nome_busca,m.id", p).fetchall()
+    return jsonify(ids=[r["id"] for r in rows if r["numero_identificacao"]], sem_numero=sum(1 for r in rows if not r["numero_identificacao"]))
+
+def _cart_foto(c, mid):
+    """Foto do cadastro reduzida para o cartão (uma por vez: não carrega todas as fotos do lote na memória). None se não houver."""
+    from carteirinha_pdf import foto_para_cartao
+    r = c.execute("SELECT imagem FROM membro_foto WHERE membro_id=%s", (mid,)).fetchone()
+    return foto_para_cartao(bytes(r["imagem"])) if r else None
+
+@app.post("/api/carteirinhas/gerar")
+@so_admin
+def cart_gerar():
+    d = request.get_json(silent=True) or {}
+    ids = d.get("ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        return jsonify(erro="Selecione ao menos um membro."), 400
+    ids = sorted(set(ids))
+    if len(ids) > CART_MAX_LOTE: return jsonify(erro=f"Selecione no máximo {CART_MAX_LOTE} membros por arquivo."), 400
+    try:
+        from carteirinha_pdf import montar_pdf
+    except ImportError:
+        return jsonify(erro="A biblioteca de PDF (reportlab) não está instalada no servidor. Rode: pip install -r requirements.txt"), 503
+    with conn() as c:
+        c.execute("SELECT pg_advisory_xact_lock(%s)", (CART_LOCK,))
+        rows = c.execute("SELECT m.id,m.nome,m.numero_identificacao,m.status,m.status_membresia,m.excluido_em,cg.nome congregacao," + CART_CARGO + " cargo," + CART_TEM + " tem "
+                         "FROM membros m LEFT JOIN congregacoes cg ON cg.id=m.congregacao_id WHERE m.id = ANY(%s) ORDER BY m.nome_busca,m.id", (ids,)).fetchall()
+        achados = {r["id"] for r in rows}; problemas = []
+        if len(achados) != len(ids): problemas.append("há cadastro(s) selecionado(s) que não existem mais")
+        for r in rows:
+            if r["excluido_em"] or r["status"] != "Ativo" or r["status_membresia"] != "Membro": problemas.append(f"{r['nome']}: membro não está ativo")
+            elif not r["numero_identificacao"]: problemas.append(f"{r['nome']}: sem número de identificação da igreja")
+        if problemas:   # tudo ou nada: nenhum arquivo é gerado se alguém selecionado não pode receber carteirinha
+            return jsonify(erro="Nenhuma carteirinha foi gerada. " + "; ".join(problemas[:5]) + ("; ..." if len(problemas) > 5 else "") + "."), 400
+        tipos = ["segunda_via" if r["tem"] else "emissao" for r in rows]
+        tipo = tipos[0] if len(set(tipos)) == 1 else "mista"
+        ano = c.execute("SELECT to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY') y").fetchone()["y"]
+        seq = c.execute("SELECT COALESCE(max(substring(nome_arquivo from '_([0-9]+)[.]pdf$')::int),0)+1 n FROM carteirinha_arquivos WHERE nome_arquivo LIKE %s", (f"Carteirinhas\\_{ano}\\_%",)).fetchone()["n"]
+        nome_arq = f"Carteirinhas_{ano}_{seq:03d}.pdf"
+        pdf, paginas = montar_pdf(rows, lambda mid: _cart_foto(c, mid), titulo=nome_arq[:-4])
+        uid, unome = session.get("uid"), session.get("nome") or "Administrador"
+        arq = c.execute("INSERT INTO carteirinha_arquivos(nome_arquivo,pdf,tamanho,quantidade,paginas,tipo,usuario_id,usuario_nome) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id,criado_em",
+                        (nome_arq, pdf, len(pdf), len(rows), paginas, tipo, uid, unome)).fetchone()
+        for r, tp in zip(rows, tipos):
+            c.execute("INSERT INTO carteirinha_emissoes(arquivo_id,membro_id,tipo,numero_identificacao) VALUES(%s,%s,%s,%s)", (arq["id"], r["id"], tp, r["numero_identificacao"]))
+        audit(c, "carteirinhas_geradas", "carteirinha_arquivos", arq["id"], depois=dict(arquivo=nome_arq, quantidade=len(rows), paginas=paginas, tipo=tipo, membros=[r["id"] for r in rows]))
+    return jsonify(arquivo=dict(id=arq["id"], nome_arquivo=nome_arq, quantidade=len(rows), paginas=paginas, tipo=tipo, criado_em=arq["criado_em"].isoformat(), usuario_nome=unome)), 201
+
+@app.get("/api/carteirinhas/arquivos")
+@so_admin
+def cart_arquivos():
+    with conn() as c:
+        rows = c.execute("SELECT id,nome_arquivo,criado_em,quantidade,paginas,tipo,usuario_nome FROM carteirinha_arquivos ORDER BY criado_em DESC,id DESC LIMIT 200").fetchall()
+    return jsonify(rows)
+
+@app.get("/api/carteirinhas/arquivos/<int:id>/pdf")
+@so_admin
+def cart_baixar(id):
+    with conn() as c:
+        r = c.execute("SELECT nome_arquivo,pdf,quantidade FROM carteirinha_arquivos WHERE id=%s", (id,)).fetchone()
+        if not r: return jsonify(erro="Arquivo não encontrado."), 404
+        audit(c, "carteirinha_arquivo_baixado", "carteirinha_arquivos", id, depois=dict(arquivo=r["nome_arquivo"], quantidade=r["quantidade"]))
+    return Response(bytes(r["pdf"]), mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="{r["nome_arquivo"]}"', "Cache-Control": "no-store"})
+
 @app.get("/api/membros")
 def membros():
     a, w, p = request.args, ["m.excluido_em IS NULL"], []
@@ -853,11 +1051,14 @@ def salvar_membro(id=None):
             if not cong_ok(v["congregacao_id"]): return jsonify(erros=[dict(msg="Você não tem acesso à congregação selecionada.")]), 403
             if v["congregacao_id"] and not c.execute("SELECT 1 FROM congregacoes WHERE id=%s AND (ativo OR id=%s)", (v["congregacao_id"], (atual or {}).get("congregacao_id") or 0)).fetchone():
                 return jsonify(erros=[dict(msg="Selecione uma congregação ativa.")]), 400
+            num, modo_num, er_num = resolver_numid(c, d, atual if id else None, novo=not id)
+            if er_num: return er_num
             vals = [v[k] for k in COLS_MEMBRO]
             if id:
                 c.execute("UPDATE membros SET " + ",".join(k + "=%s" for k in COLS_MEMBRO) + ",nome_busca=f_unaccent(%s),updated_at=now() WHERE id=%s", vals + [v["nome"], id])
+                if num is not None: c.execute("UPDATE membros SET numero_identificacao=%s WHERE id=%s", (num, id))
             else:
-                id = c.execute("INSERT INTO membros(" + ",".join(COLS_MEMBRO) + ",nome_busca) VALUES(" + ",".join(["%s"] * len(COLS_MEMBRO)) + ",f_unaccent(%s)) RETURNING id", vals + [v["nome"]]).fetchone()["id"]
+                id = c.execute("INSERT INTO membros(" + ",".join(COLS_MEMBRO) + ",numero_identificacao,nome_busca) VALUES(" + ",".join(["%s"] * (len(COLS_MEMBRO) + 1)) + ",f_unaccent(%s)) RETURNING id", vals + [num, v["nome"]]).fetchone()["id"]
                 atual = False
             if foto and not foto[2]:
                 c.execute("INSERT INTO membro_foto(membro_id,imagem,tipo,tamanho) VALUES(%s,%s,%s,%s) ON CONFLICT(membro_id) DO UPDATE SET imagem=EXCLUDED.imagem,tipo=EXCLUDED.tipo,tamanho=EXCLUDED.tamanho,atualizado_em=now()", (id, foto[0], foto[1], len(foto[0])))
@@ -870,8 +1071,11 @@ def salvar_membro(id=None):
             if foto and not foto[2]: dif["foto"] = dict(antes=None, depois="Nova foto enviada")
             elif d.get("foto_remover") is True: dif["foto"] = dict(antes="Com foto", depois="Foto removida (versão anterior preservada)")
             if novos: dif["historico_novo"] = dict(antes=None, depois=f"{len(novos)} registro(s) acrescentado(s)")
+            if num is not None: dif["numero_identificacao"] = dict(antes=ant.get("numero_identificacao"), depois=num)
             audit(c, "membro_alterado" if atual else "membro_criado", "membros", id, depois=dif)
-    except psycopg.errors.UniqueViolation:
+            if num is not None: auditar_numid(c, id, ant.get("numero_identificacao"), num, modo_num)
+    except psycopg.errors.UniqueViolation as e:
+        if conflito_unico(e): return _erro_numid(MSG_NUMID_CONFLITO, 409)
         return jsonify(erros=[dict(msg="Já existe um membro cadastrado com este CPF.")]), 400
     return jsonify(id=id), (201 if atual is False else 200)
 
@@ -1971,10 +2175,14 @@ def _aprovar_com_formulario(id, d):
             if v["congregacao_id"] and not c.execute("SELECT 1 FROM congregacoes WHERE id=%s AND (ativo OR id=%s)", (v["congregacao_id"], a.get("congregacao_id") or 0)).fetchone():
                 return jsonify(erros=[dict(msg="Selecione uma congregação ativa.", campo="congregacao_id")]), 400
             vals = [v[k] for k in COLS_MEMBRO]
+            # número de identificação: obrigatório para efetivar um cadastro NOVO (a ficha do portal chega sem ele); numa atualização de
+            # membro antigo sem número a regularização é gradual e não bloqueia a aprovação
+            num, modo_num, er_num = resolver_numid(c, d, None if novo else a, novo=novo)
+            if er_num: return er_num
             if novo:
                 if v["cpf"] and c.execute("SELECT 1 FROM membros WHERE cpf=%s AND excluido_em IS NULL", (v["cpf"],)).fetchone():
                     return jsonify(erro="Já existe um cadastro com este CPF. Recuse a ficha ou ajuste o cadastro existente."), 409
-                mid = c.execute("INSERT INTO membros(" + ",".join(COLS_MEMBRO) + ",nome_busca) VALUES(" + ",".join(["%s"] * len(COLS_MEMBRO)) + ",f_unaccent(%s)) RETURNING id", vals + [v["nome"]]).fetchone()["id"]
+                mid = c.execute("INSERT INTO membros(" + ",".join(COLS_MEMBRO) + ",numero_identificacao,nome_busca) VALUES(" + ",".join(["%s"] * (len(COLS_MEMBRO) + 1)) + ",f_unaccent(%s)) RETURNING id", vals + [num, v["nome"]]).fetchone()["id"]
                 ant = None
             else:
                 mid = f["membro_id"]
@@ -1982,6 +2190,7 @@ def _aprovar_com_formulario(id, d):
                     return jsonify(erro="Este CPF já está em outro cadastro."), 409
                 ant = {k: (a[k].isoformat() if hasattr(a[k], "isoformat") else a[k]) for k in PORTAL_EDITAVEIS}
                 c.execute("UPDATE membros SET " + ",".join(k + "=%s" for k in COLS_MEMBRO) + ",nome_busca=f_unaccent(%s),updated_at=now() WHERE id=%s", vals + [v["nome"], mid])
+                if num is not None: c.execute("UPDATE membros SET numero_identificacao=%s WHERE id=%s", (num, mid))
                 if "nome" in v and v["nome"] != a["nome"]: c.execute("UPDATE usuarios SET nome=%s,updated_at=now() WHERE membro_id=%s", (v["nome"], mid))
             # foto: a da Secretaria (se trocou) > a enviada pelo membro > remoção pedida; "foto_remover" = fica sem foto
             foto_dif = None
@@ -2005,10 +2214,13 @@ def _aprovar_com_formulario(id, d):
             for dt, desc in novos:   # histórico que a Secretaria acrescentou ao conferir (autor = usuário logado)
                 c.execute("INSERT INTO historico_membro(membro_id,data,secretario_id,secretario_nome,descricao) VALUES(%s,%s,%s,%s,%s)", (mid, dt, session["uid"], session["nome"], desc))
             if novos: aplic["historico_novo"] = dict(antes=None, depois=f"{len(novos)} registro(s) acrescentado(s) pela Secretaria")
+            if num is not None: aplic["numero_identificacao"] = dict(antes=(a or {}).get("numero_identificacao"), depois=num)
             c.execute("UPDATE portal_fichas SET situacao='aprovada',decidida_em=now(),decidida_por=%s,decidida_por_nome=%s,dados_anteriores=%s,membro_criado_id=%s WHERE id=%s",
                       (session["uid"], session["nome"], Jsonb(ant) if ant is not None else None, mid if novo else None, id))
             audit(c, "portal_ficha_aprovada", "portal_fichas", id, antes=({k: _ver_valor(k, x) for k, x in ant.items()} if ant else None), depois=aplic)
-    except psycopg.errors.UniqueViolation:
+            if num is not None: auditar_numid(c, mid, (a or {}).get("numero_identificacao"), num, modo_num)
+    except psycopg.errors.UniqueViolation as e:
+        if conflito_unico(e): return _erro_numid(MSG_NUMID_CONFLITO, 409)
         return jsonify(erros=[dict(msg="Já existe um membro cadastrado com este CPF.")]), 400
     return jsonify(ok=True, membro_id=mid)
 

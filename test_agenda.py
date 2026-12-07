@@ -11,6 +11,7 @@ os.environ["DATABASE_URL"] = url; os.environ.pop("DATABASE_URL_DIRECT", None)
 os.environ.update(SECRET_KEY="chave-de-teste", ADMIN_PASSWORD="senha-de-teste-123", ADMIN_LOGIN="admin", DEV_SEM_LOGIN="0")
 import psycopg
 import app as A
+import _numid_teste   # Fase 1: número de identificação obrigatório em cadastro novo (atalho só de teste; ver _numid_teste.py)
 with psycopg.connect(url) as c:
     c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
 A.init_db()

@@ -725,3 +725,13 @@ th small{display:block;text-transform:none;letter-spacing:0;font-weight:400;colo
 @media(prefers-reduced-motion:reduce){.sw,.sw-k{transition:none}}
 
 .mf-ficha{margin-bottom:.9rem;font-size:.9rem}
+
+/* Carteirinhas (Fase 2) */
+.ct-bar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line)}
+.ct-btns{display:flex;gap:8px;flex-wrap:wrap}
+.ct-ok{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.ct-res{display:flex;flex-direction:column;gap:2px;padding:12px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--blue-l)}
+th.ctck,td.ctck{width:44px;text-align:center}
+.ctck input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;accent-color:var(--blue);cursor:pointer}
+.ctck input[type=checkbox]:disabled{cursor:not-allowed;opacity:.45}
+@media (max-width:720px){.ct-btns,.ct-btns button{width:100%}}
