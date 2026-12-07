@@ -735,3 +735,16 @@ th.ctck,td.ctck{width:44px;text-align:center}
 .ctck input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;margin:0;accent-color:var(--blue);cursor:pointer}
 .ctck input[type=checkbox]:disabled{cursor:not-allowed;opacity:.45}
 @media (max-width:720px){.ct-btns,.ct-btns button{width:100%}}
+
+/* ---- Identificação da igreja: campo compacto, proporcional a 4 dígitos ---- */
+.mf-id{display:flex;align-items:flex-end;flex-wrap:wrap;gap:var(--s3) var(--s5);margin-top:var(--s3)}
+.mf-id>label:first-child{flex:0 0 auto;width:auto}
+.mf-id .mf-idn{width:9ch;min-width:96px;max-width:100%;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:.12em;font-weight:600}
+.mf-pane .mf-idn-n{margin:6px 0 0}
+/* ---- Fichas do Portal: abas horizontais ---- */
+.tabs-h{display:flex;gap:4px;padding:6px;margin:0 0 var(--s4);border:1px solid #E1EAFB;border-radius:var(--r-lg);background:linear-gradient(180deg,#fff,#FAFCFF);box-shadow:var(--sh-1);overflow-x:auto;width:fit-content;max-width:100%}
+.tabs-h .tab{white-space:nowrap;flex:none}
+#fp-pm{margin-bottom:var(--s4)}
+@media(max-width:600px){.tabs-h{width:100%}.tabs-h .tab{flex:1 1 0;justify-content:center;padding:0 8px;gap:6px;font-size:.875rem;min-height:42px}.tabs-h .tab .ic{display:none}.mf-id .mf-idn{width:100%;max-width:140px}}
+
+.mf-pane h3.sec{margin:var(--s5) 0 var(--s2)}

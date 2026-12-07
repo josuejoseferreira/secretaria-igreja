@@ -18,7 +18,7 @@ import app as A
 res = []
 def t(nome, cond): res.append(bool(cond)); print(("OK   " if cond else "FALHA"), nome)
 def db(sql, p=()):
-    with psycopg.connect(url) as c: return c.execute(sql, p).fetchall()
+    with psycopg.connect(url) as c: return c.execute(sql, p or None).fetchall()
 def bloqueado(sql, p=()):
     try:
         with psycopg.connect(url) as c: c.execute(sql, p)
@@ -60,6 +60,21 @@ def F(**k): d = dict(BASE); d.update(k); return d
 def novo(cl=None, **k): return call(cl or adm, "/api/membros", F(**k))
 def num(mid): return db("SELECT numero_identificacao FROM membros WHERE id=%s", (mid,))[0][0]
 def aud(op): return db("SELECT usuario_nome,perfil,antes,depois,resultado,created_at FROM auditoria WHERE operacao=%s ORDER BY id", (op,))
+
+# ---------- 0b. banco sem nenhum número: a sequência começa em 0001
+s, j = call(adm, "/api/membros/identificacao/proximo"); t("0. sem nenhum número cadastrado, a sugestão é 0001 (texto de 4 dígitos)", s == 200 and j.get("proximo") == "0001")
+s, r = novo(nome="Primeira Automatica", numero_auto=True); mP1 = r.get("id")
+t("0. primeiro cadastro automático recebe 0001", s == 201 and num(mP1) == "0001")
+s, r = novo(nome="Segunda Automatica", numero_auto=True); t("0. segundo automático recebe 0002 (sequencial, 4 dígitos)", s == 201 and num(r["id"]) == "0002")
+t("0. cadastros antigos sem número NÃO foram numerados sozinhos", db("SELECT count(*) FROM membros WHERE nome IN ('Antigo Um','Antigo Dois') AND numero_identificacao IS NOT NULL")[0][0] == 0)
+db("INSERT INTO membros(nome,nome_busca) VALUES('Antigo Tres','antigo tres') RETURNING id"); mAU = db("SELECT id FROM membros WHERE nome='Antigo Tres'")[0][0]
+s, j = call(adm, f"/api/membros/{mAU}", F(nome="Antigo Tres", telefone="(21) 98888-7777"), "PUT")
+t("0. editar membro antigo sem número, sem informar número: salva (200) e continua sem número", s == 200 and db("SELECT numero_identificacao FROM membros WHERE nome='Antigo Tres'")[0][0] is None)
+s, j = call(adm, f"/api/membros/{mAU}", F(nome="Antigo Tres", numero_identificacao="0002"), "PUT")
+t("0. atribuir a membro antigo um número já usado: 409 (duplicidade validada)", s == 409 and db("SELECT numero_identificacao FROM membros WHERE nome='Antigo Tres'")[0][0] is None)
+s, j = call(adm, f"/api/membros/{mAU}", F(nome="Antigo Tres", numero_identificacao="7"), "PUT")
+t("0. atribuir '7' a membro antigo: grava '0007' (4 dígitos)", s == 200 and db("SELECT numero_identificacao FROM membros WHERE nome='Antigo Tres'")[0][0] == "0007")
+s, j = novo(nome="Sete Duplicado", numero_identificacao="0007"); t("0. repetir 0007 em novo cadastro: 409", s == 409)
 
 # ---------- 1. cadastro administrativo com número manual
 s, r = novo(nome="Ana Zero", numero_identificacao="0120"); m0120 = r.get("id")
@@ -117,7 +132,7 @@ t("4. auditoria marca a origem (automatica)", any((a[3] or {}).get("origem") == 
 t("4. cadastro SEM marcar a opção nunca recebe número sozinho", (lambda s2, j2: s2 == 400)(*novo(nome="Nao Auto")))
 t("4. membro que já tem número não é renumerado pela opção automática (400, número intacto)", call(adm, f"/api/membros/{mD}", F(nome="Davi Portal", numero_auto=True), "PUT")[0] == 400 and num(mD) == "0126")
 t("4. cálculo puro: 0120->0121, 0009->0010, 0000->0001, 9999->10000, 7->8, sem número->None",
-  [A.calcular_proximo_numid(x) for x in ("0120", "0009", "0000", "9999", "7", None)] == ["0121", "0010", "0001", "10000", "8", None])
+  [A.calcular_proximo_numid(x) for x in ("0120", "0009", "0000", "9999", "7", None)] == ["0121", "0010", "0001", "10000", "0008", "0001"])
 # cadastro excluído logicamente continua ocupando o número (nunca reaproveitado)
 s, j = novo(nome="Vai Sair", numero_identificacao="0140"); mX = j["id"]
 t("4. exclusão lógica do maior número NÃO libera o número (próximo continua 0141)", call(adm, f"/api/membros/{mX}", None, "DELETE")[0] == 200 and call(adm, "/api/membros/identificacao/proximo")[1].get("proximo") == "0141")
@@ -165,7 +180,7 @@ t("7. a tentativa perdedora informa o secretário e não grava nada", all(("já 
 # ---------- 8. zeros à esquerda e largura da sequência
 s, j = novo(nome="Largura", numero_identificacao="0009"); mL = j["id"]
 t("8. '0009' continua '0009' (nunca vira 9)", num(mL) == "0009")
-t("8. '0121' e '121' são números DIFERENTES para o sistema (texto exato)", novo(nome="Sem Zero", numero_identificacao="121")[0] == 201 and num(db("SELECT id FROM membros WHERE nome='Sem Zero'")[0][0]) == "121")
+t("8. '121' digitado grava '0121' (4 dígitos) e '0121' de novo é duplicado", novo(nome="Sem Zero", numero_identificacao="121")[0] == 201 and db("SELECT numero_identificacao FROM membros WHERE nome='Sem Zero'")[0][0] == "0121" and novo(nome="Sem Zero 2", numero_identificacao="0121")[0] == 409)
 
 # ---------- 9. permissões: só o Administrador atribui/altera
 call(adm, "/api/usuarios", dict(nome="Secretaria Matriz", login="secmz", senha="senha-sec-123", perfil="usuario", congregacoes=[mz]))
@@ -208,7 +223,17 @@ s, j = call(adm, f"/api/membros/{ant}", F(nome="Antigo Um", numero_identificacao
 t("antigo sem número: o administrador regulariza depois, atribuindo o número", s == 200 and num(ant) == "0050" and any(a[2] == {"numero_identificacao": None} for a in aud("membro_identificacao_atribuida")))
 t("antigo Dois continua sem número (nada foi atribuído em massa)", num(db("SELECT id FROM membros WHERE nome='Antigo Dois'")[0][0]) is None)
 html = adm.get("/").get_data(as_text=True)
-t("tela: bloco 'Identificação da igreja' do PDF (campo, opção automática, textos)", all(x in html for x in ("Identificação da igreja", "Número de identificação da igreja", "Gerar próximo número automaticamente", "Alterações ficam na auditoria", "Número oficial utilizado nas fichas físicas e no cartão do membro")))
+t("tela: seção 'Identificação da igreja' compacta (campo curto, opção automática, texto curto)", all(x in html for x in ("Identificação da igreja", "mf-idn", "Gerar próximo número", "Uso interno da secretaria")) and "Número oficial utilizado nas fichas físicas" not in html)
+t("tela de membros: bloco 'Acesso ao Portal do Membro' removido", "mfacesso" not in html and "Acesso ao Portal do Membro" not in html and "acessoVer" not in html)
+cf = html[html.index('<section id="cf"'):html.index('<section id="pf"')]
+fp = html[html.index('<section id="fp"'):html.index('<section id="au"')]
+t("Configuração não tem mais a aba Portal do Membro, mas mantém Faixa etária e Fonte", "tab-pm" not in cf and "Portal do Membro" not in cf and "tab-fx" in cf and "tab-fonte" in cf)
+t("Fichas do Portal tem a seção Portal do Membro (mesmos controles: chave, senha, copiar, nova senha)", all(x in fp for x in ("tab-fp-pm", 'id="fp-pm"', 'id="pm-sw"', 'id="pm-cod"', 'id="pm-ns"', 'id="pm-cm"')) and html.count('id="pm-sw"') == 1)
+ptl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "portal.html"), encoding="utf-8").read()
+t("Portal do Membro: o formulário do membro NÃO tem o campo de número de identificação", "numero_identificacao" not in ptl and "numid" not in ptl.lower() and "numero_identificacao" not in A.PORTAL_EDITAVEIS)
+htmlu = sec.get("/").get_data(as_text=True)
+t("usuário comum não recebe a tela Fichas do Portal nem o painel do Portal do Membro (e a API nega)", 'id="fp"' not in htmlu and 'id="pm-sw"' not in htmlu and call(sec, "/api/config/portal-membro")[0] == 403 and call(sec, "/api/portal/fichas")[0] == 403)
+t("administrador alcança o painel pela mesma API de antes (200)", call(adm, "/api/config/portal-membro")[0] == 200)
 t("o id interno e o histórico dos membros não foram tocados", db("SELECT count(*) FROM historico_membro")[0][0] > 0 and bloqueado("DELETE FROM membros WHERE id=%s", (ant,)))
 
 print(f"\nAprovados: {sum(res)} | Reprovados: {len(res)-sum(res)} (JS no navegador não é coberto por este script)"); sys.exit(0 if all(res) else 1)

@@ -111,7 +111,7 @@ Como funciona a segurança:
 
 ## 15. Portal do Membro (atualização cadastral pelo próprio membro)
 
-- **Quem libera:** somente o **Administrador**. No cadastro do membro (Editar), o cartão *Acesso ao Portal do Membro* mostra a situação (**Acesso não liberado / Acesso ativo / Acesso revogado**) e as ações **Liberar acesso ao membro**, **Gerar nova senha temporária** e **Revogar acesso**. Usuário comum não vê o cartão e o servidor responde 403.
+- **Quem libera:** somente o **Administrador**. O cartão *Acesso ao Portal do Membro* **foi removido da tela de cadastro/edição de membros**; o Portal é gerenciado em **Fichas do Portal → Portal do Membro**. As rotas do servidor continuam protegidas (403 para usuário comum).
 - **Credenciais:** login (ex.: `maria.souza482`) e senha inicial aleatória de 12 caracteres são mostrados **uma única vez**, com botão *Copiar credenciais*. No banco fica só o hash.
 - **Primeiro acesso:** o membro entra em `/login`, cai em `/portal` e é obrigado a criar a própria senha antes de ver o formulário.
 - **O que o membro faz:** vê e altera apenas o próprio cadastro (Dados pessoais, Endereço e Dados eclesiásticos: datas de conversão e batismo). Status da membresia, cargo, congregação e datas oficiais são somente leitura. Ajuste a lista em `PORTAL_EDITAVEIS` (app.py) se quiser liberar outros campos.
@@ -121,7 +121,7 @@ Como funciona a segurança:
 - **Instalação:** `python app.py migrate` (aplica `013_portal_membro.sql`; só adiciona colunas/tabelas) e reinicie. Testes: `TEST_DATABASE_URL=... python test_portal_membro.py`.
 
 ## 16. Portal do Membro com chave geral e senha única (Configuração > Portal do Membro)
-- **Onde:** menu **Configuração → Portal do Membro** (somente **Administrador**; o servidor responde 403 para qualquer outro usuário).
+- **Onde:** menu **Fichas do Portal → aba Portal do Membro** (antes ficava em Configuração; Configuração mantém só *Faixa etária* e *Fonte*). Somente **Administrador**; o servidor responde 403 para qualquer outro usuário.
 - **Chave geral:** o administrador **ativa/desativa** o portal. O portal nasce **desativado**. Ativado, a tela mostra **“Portal ativado”** e uma **senha aleatória de 8 dígitos**, a mesma para todos os membros enquanto estiver ativa. Há botões para copiar a mensagem pronta (endereço + senha), copiar a senha, copiar o endereço e **gerar nova senha**.
 - **Desativado:** quem abrir o endereço `/membro` vê **“O acesso está temporariamente indisponível, fale com o secretário!”**. A senha é apagada e as sessões abertas caem na próxima ação do membro. Ativar de novo gera uma senha nova.
 - **Ativado:** o membro abre `/membro` e digita a **senha do portal**. Depois escolhe: **(a) “Quero fazer o meu cadastro”** (formulário em branco; ao enviar, cria o próprio cadastro) ou **(b) informa só o CPF** e toca em **“Atualizar meu cadastro”** para alterar o que já existe. Em ambos ele vê somente as 3 primeiras seções (**Dados Pessoais, Endereço e Dados Eclesiásticos**); nenhuma outra tela ou rota do sistema funciona para ele (lista fechada no `auth()`).
@@ -184,12 +184,12 @@ Tela **LGPD** (somente administrador), migrations `020_portal_falhas_origem` e `
 
 ## 17. Número de identificação da igreja (Fase 1 do módulo Carteirinhas)
 Número oficial do membro nas fichas físicas e históricas. **Não é o id interno do banco.** Aparece no cadastro de membro, aba *Dados eclesiásticos*, bloco *Identificação da igreja*.
-- **Texto, não número:** preserva zeros à esquerda (`0121`) e aceita padrões antigos (`A-12/B`). Formato: 1 a 20 caracteres (letras, dígitos, `.`, `/`, `-`), sem espaços. `0121` e `121` são números **diferentes** (comparação exata, sem diferenciar maiúsculas).
+- **Texto, não número:** padrão de **4 dígitos** (`0001`, `0120`, `1000`). Número só com dígitos e menor que 4 posições é completado com zeros à esquerda (`121` → `0121`); aceita padrões antigos (`A-12/B`) exatamente como digitados. Formato: 1 a 20 caracteres (letras, dígitos, `.`, `/`, `-`), sem espaços; `0000` é recusado. Duplicidade: mesmo texto (sem diferenciar maiúsculas) **ou** mesmo valor numérico (`121` antigo = `0121`).
 - **Único em toda a igreja** (todas as congregações). O índice vale também para cadastros excluídos logicamente: número histórico nunca é reaproveitado.
 - **Só o Administrador atribui ou edita** (o servidor decide; tentativa de outro perfil dá 403 e fica na auditoria como *negado*). Usuário comum continua editando os demais dados e o número é preservado.
 - **Obrigatório em todo cadastro NOVO**, inclusive administrativo, e na aprovação definitiva de ficha nova do Portal (a ficha chega sem número; a secretaria preenche na conferência). Como só o Administrador atribui, **usuário comum não cria cadastro novo** (403).
 - **Membros antigos:** ficam sem número; editar os demais dados não é bloqueado. Nada é atribuído em massa.
-- **Gerar próximo número automaticamente:** desmarcado por padrão. Marcado, a tela mostra a sugestão (maior número puramente numérico já usado + 1, preservando a largura: `0120 → 0121`; considera os números manuais e os de cadastros excluídos; alfanuméricos ficam fora da sequência). A **reserva é feita ao salvar**, dentro da transação, com `pg_advisory_xact_lock` + índice único. Se a sequência ainda não tem nenhum número numérico, o sistema **não inventa** o primeiro: pede para informar manualmente.
+- **Gerar próximo número:** desmarcado por padrão. Marcado, a tela mostra a sugestão (maior número puramente numérico já usado + 1, sempre com 4 dígitos: `0120 → 0121`; **sem nenhum número, começa em `0001`**; considera os números manuais e os de cadastros excluídos; alfanuméricos ficam fora da sequência). A **reserva é feita ao salvar**, dentro da transação, com `pg_advisory_xact_lock` + índice único. Nunca renumera cadastros existentes. Nenhuma migração é necessária para este formato.
 - **Nunca altera sozinho:** membro que já tem número não é renumerado pela opção automática e o número não pode ser apagado (só trocado por outro).
 - **Auditoria:** `membro_identificacao_atribuida` / `membro_identificacao_alterada` (valor anterior, novo, origem manual/automática, responsável, IP e data) e o diff em `membro_alterado` / `portal_ficha_aprovada`. A tabela `auditoria` continua imutável.
 - **Portal do Membro:** o número nunca entra na ficha (não está em `PORTAL_EDITAVEIS`), mesmo que alguém tente enviá-lo.

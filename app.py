@@ -788,25 +788,33 @@ def validar_historico(lista):
 NUMID_ROT = "Número de identificação da igreja"
 NUMID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9./-]{0,19}")
 NUMID_LOCK = 7210024   # chave do bloqueio de aviso (advisory lock) que serializa quem atribui números
+NUMID_DIGITOS = 4      # padrão da carteirinha: 0001, 0120, 1000
 
 def normalizar_numid(x):
-    """Texto digitado -> (valor, erro). Só remove espaços das pontas: nunca mexe em zeros, letras ou tamanho."""
+    """Texto digitado -> (valor, erro). Remove espaços das pontas. Número só com dígitos e menor que 4 posições completa com zeros à
+    esquerda ('121' -> '0121'); valores maiores, com letras ou símbolos (fichas antigas, ex.: 'A-12/B') ficam exatamente como digitados."""
     if x is None: return None, None
     if not isinstance(x, str): return None, f"{NUMID_ROT}: valor inválido."
     t = x.strip()
     if not t: return None, None
     if not NUMID_RE.fullmatch(t): return None, f"{NUMID_ROT}: use de 1 a 20 caracteres (letras, números, ponto, barra ou hífen), sem espaços."
+    if t.isdigit():
+        if int(t) == 0: return None, f"{NUMID_ROT}: o número deve ser maior que zero (a sequência começa em 0001)."
+        t = t.zfill(NUMID_DIGITOS)
     return t, None
 
 def calcular_proximo_numid(maior):
-    """Próximo da sequência a partir do MAIOR número puramente numérico já usado ('0120' -> '0121'). Preserva a largura dos zeros."""
-    return None if maior is None else str(int(maior) + 1).zfill(len(maior))
+    """Próximo da sequência a partir do MAIOR número puramente numérico já usado ('0120' -> '0121'). Sem nenhum número, começa em '0001'.
+    Sempre com pelo menos 4 dígitos (zeros à esquerda); passa de 9999 apenas se a igreja realmente chegar lá. Texto, nunca inteiro."""
+    return str(1 if maior is None else int(maior) + 1).zfill(NUMID_DIGITOS)
 
 def proximo_numid(c):
-    """Maior número numérico já usado na igreja (atribuído à mão ou não, inclusive de cadastros excluídos) + 1; None se ainda não há nenhum."""
+    """Maior número numérico já usado na igreja (atribuído à mão ou não, inclusive de cadastros excluídos) + 1; '0001' se ainda não há nenhum.
+    Só leitura: nunca renumera nem altera cadastros existentes. None apenas se o próximo estourar o limite de 20 caracteres."""
     r = c.execute("""SELECT numero_identificacao n FROM membros WHERE numero_identificacao ~ '^[0-9]+$'
                      ORDER BY length(ltrim(numero_identificacao,'0')) DESC, ltrim(numero_identificacao,'0') DESC, length(numero_identificacao) DESC LIMIT 1""").fetchone()
-    return calcular_proximo_numid(r["n"] if r else None)
+    n = calcular_proximo_numid(r["n"] if r else None)
+    return n if NUMID_RE.fullmatch(n) else None
 
 def _erro_numid(msg, status=400):
     return jsonify(erros=[dict(msg=msg, campo="numero_identificacao")]), status
@@ -838,14 +846,16 @@ def resolver_numid(c, d, atual, novo):
     if auto:
         if atual_num: return None, None, _erro_numid("Este cadastro já tem número de identificação. Desmarque “Gerar próximo número automaticamente”: um número já atribuído nunca é trocado sozinho.")
         n = proximo_numid(c)
-        if not n: return None, None, _erro_numid("Ainda não há número numérico na sequência da igreja. Informe o primeiro número manualmente.", 409)
+        if not n: return None, None, _erro_numid("Não foi possível gerar o próximo número da sequência. Informe o número manualmente.", 409)
         return n, "automatica", None
     if val is None:
         if atual_num: return None, None, _erro_numid("O número de identificação já atribuído não pode ser apagado. Para corrigir, informe o novo número.")
         if novo: return None, None, _erro_numid(f"{NUMID_ROT}: campo obrigatório.")
         return None, None, None   # cadastro antigo sem número: regularização gradual, não bloqueia a edição dos demais dados
     if val == atual_num: return None, None, None
-    dup = c.execute("SELECT id,nome FROM membros WHERE upper(numero_identificacao)=upper(%s) AND id IS DISTINCT FROM %s", (val, atual.get("id"))).fetchone()
+    # duplicidade: mesmo texto (sem diferenciar maiúsculas) OU mesmo valor numérico ('121' de uma ficha antiga == '0121'); inclui cadastros excluídos
+    dup = c.execute("""SELECT id,nome FROM membros WHERE id IS DISTINCT FROM %s AND (upper(numero_identificacao)=upper(%s)
+                       OR (%s ~ '^[0-9]+$' AND numero_identificacao ~ '^[0-9]+$' AND ltrim(numero_identificacao,'0')=ltrim(%s,'0'))) LIMIT 1""", (atual.get("id"), val, val, val)).fetchone()
     if dup: return None, None, _erro_numid(f"O número {val} já está atribuído a outro cadastro ({dup['nome']}). Não é permitido repetir números na igreja.", 409)
     return val, "manual", None
 
@@ -865,7 +875,7 @@ def conflito_unico(e):
 def numid_proximo():
     """Mostra a sugestão do próximo número. NÃO reserva: a reserva acontece no salvamento, dentro da transação."""
     with conn() as c: n = proximo_numid(c)
-    if not n: return jsonify(erro="Ainda não há número numérico na sequência da igreja. Informe o primeiro número manualmente."), 409
+    if not n: return jsonify(erro="Não foi possível sugerir o próximo número. Informe o número manualmente."), 409
     return jsonify(proximo=n)
 
 # ---------- Carteirinhas (Fase 2) ----------

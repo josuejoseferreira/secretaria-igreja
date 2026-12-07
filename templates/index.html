@@ -187,10 +187,10 @@
     <div class="mf-foto" id="mffoto" role="group" aria-label="Fotografia do membro">
       <div class="mf-avw"><div class="mf-av" id="mfav"><img id="mfimg" alt="Foto do membro" hidden><svg class="mf-sil" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="42" r="22" fill="currentColor"/><path d="M16 114c0-27 20-44 44-44s44 17 44 44z" fill="currentColor"/></svg></div>
         <button type="button" class="mf-cam" id="mfcam" aria-label="Escolher ou tirar foto"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg></button></div>
-      <div class="mf-ft"><b>Foto do membro</b><p class="hint" id="mfft" aria-live="polite">Adicione uma foto para identificar o membro no sistema.</p>
+      <div class="mf-ft"><b>Foto do membro</b><p class="hint" id="mfft" aria-live="polite">Sem foto cadastrada.</p>
         <div class="mf-fb"><button type="button" class="p" id="mftk"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Tirar foto</button><button type="button" id="mfch"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Escolher imagem</button><button type="button" id="mfrm"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Remover foto</button></div>
         <p class="alert" id="mffe" role="alert"></p>
-        <p class="mf-info">Formatos: JPG, PNG ou WEBP · até 10 MB. A foto é recortada e reduzida automaticamente.</p></div>
+        <p class="mf-info">JPG, PNG ou WEBP · até 10 MB</p></div>
       <input type="file" id="mffile" accept="image/jpeg,image/png,image/webp" hidden><input type="file" id="mfcap" accept="image/*" capture="user" hidden></div>
         <div class="mf-p1b"><h2 class="mf-h"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Informações pessoais</h2>
         <p class="hint">Os campos marcados com <span class="req" aria-hidden="true">*</span> são obrigatórios.</p>
@@ -200,7 +200,7 @@
           <label>E-mail<input data-k="email" type="email" inputmode="email" placeholder="exemplo@email.com"></label>
           <label class="w2">Nome da mãe<input data-k="nome_mae" maxlength="200" autocomplete="off" placeholder="Digite o nome da mãe"></label><label class="w2">Nome do pai<input data-k="nome_pai" maxlength="200" autocomplete="off" placeholder="Digite o nome do pai"></label></div></div></div></div>
       <div class="card mf-pane" id="mfp2" role="tabpanel" aria-labelledby="mft2" hidden><h2 class="mf-h"><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>Endereço</h2>
-        <div class="end"><b>Informe o CEP para preencher automaticamente</b>
+        <div class="end"><b>CEP preenche o endereço automaticamente</b>
           <label class="a-cep"><span>CEP<span class="req" aria-hidden="true">*</span></span><input data-k="cep" inputmode="numeric" maxlength="9" placeholder="00000-000" aria-required="true"></label><label class="a-logradouro"><span>Rua / Logradouro<span class="req" aria-hidden="true">*</span></span><input data-k="logradouro" aria-required="true"></label><div class="a-numero mf-nw"><label><span>Número<span class="req" aria-hidden="true">*</span></span><input data-k="numero" aria-required="true" autocomplete="off"></label><label class="mf-chk"><input type="checkbox" id="mfsemnum"><span>Sem número (S/N)</span></label></div>
           <label class="a-complemento"><span>Complemento<span class="req" aria-hidden="true">*</span></span><input data-k="complemento" aria-required="true"></label><label class="a-bairro"><span>Bairro<span class="req" aria-hidden="true">*</span></span><input data-k="bairro" aria-required="true"></label><label class="a-cidade"><span>Cidade<span class="req" aria-hidden="true">*</span></span><input data-k="cidade" aria-required="true"></label><label class="a-uf"><span>Estado (UF)<span class="req" aria-hidden="true">*</span></span><input data-k="uf" maxlength="2" aria-required="true" autocapitalize="characters"></label><small class="cm"></small></div></div>
       <div class="card mf-pane" id="mfp3" role="tabpanel" aria-labelledby="mft3" hidden><h2 class="mf-h"><svg class="ic" aria-hidden="true"><use href="#i-church"/></svg>Dados eclesiásticos</h2>
@@ -210,22 +210,20 @@
           <label><span>Status<span class="req" aria-hidden="true">*</span></span><select data-k="status"></select></label><label><span>Status da Membresia<span class="req" aria-hidden="true">*</span></span><select data-k="status_membresia"></select></label>
           <label id="mflcg">Cargo Eclesiástico<select data-k="cargo"></select></label>
           <label id="mflsd">Data de saída<input type="date" data-k="data_saida"></label><label id="mflfs">Forma de saída<input data-k="forma_saida" list="mfdl_fsaida" autocomplete="off"><datalist id="mfdl_fsaida"><option value="Carta de mudança"><option value="Falecimento"><option value="Pedido do membro"><option value="Desligamento"></datalist></label>
-          <p class="hint w3" style="margin:0">Chegada: quando veio para a igreja · Recebimento: quando foi registrado como membro · Saída (aparece com Status Desligado ou Faleceu): quando saiu com carta, faleceu ou foi desligado. Essas datas alimentam o Relatório.</p></div>
-        <h3 class="sec">Identificação da igreja</h3><p class="hint">Número oficial utilizado nas fichas físicas e no cartão do membro.</p>
-        <div class="f"><label class="w2" id="mflnum"><span>Número de identificação da igreja<span class="req" id="mfnumreq" aria-hidden="true">*</span></span><input data-k="numero_identificacao" maxlength="20" autocomplete="off" placeholder="Ex.: 0121" aria-describedby="mfnumn"></label>
-          <label class="mf-chk" id="mflauto"><input type="checkbox" id="mfnumauto"><span>Gerar próximo número automaticamente</span></label></div>
-        <p class="hint" id="mfnumn" aria-live="polite" style="margin:6px 0 0">Desmarcado por padrão. Quando marcado, o sistema reserva o próximo número disponível, sem duplicidade.</p>
-        <p class="hint" style="margin:6px 0 0">Obrigatório antes da aprovação definitiva. O secretário autorizado pode preencher ou editar. Alterações ficam na auditoria.</p></div>
+          </div>
+        <h3 class="sec">Identificação da igreja</h3>
+        <div class="mf-id"><label id="mflnum"><span>Nº de identificação<span class="req" id="mfnumreq" aria-hidden="true">*</span></span><input data-k="numero_identificacao" class="mf-idn" maxlength="20" size="8" inputmode="numeric" autocomplete="off" placeholder="0001" aria-describedby="mfnumn"></label>
+          <label class="mf-chk" id="mflauto"><input type="checkbox" id="mfnumauto"><span>Gerar próximo número</span></label></div>
+        <p class="hint mf-idn-n" id="mfnumn" aria-live="polite">Quatro dígitos, ex.: 0121. Uso interno da secretaria.</p></div>
       <div class="card mf-pane" id="mfp4" role="tabpanel" aria-labelledby="mft4" hidden><h2 class="mf-h"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Histórico do Membro</h2>
-        <p class="hint">O histórico é permanente: depois de salvo, o registro não pode ser alterado nem apagado.</p>
+        <p class="hint">Registros salvos são permanentes.</p>
         <div id="mfhist"></div>
         <div class="hnew"><div class="f"><label>Data<input type="date" id="mfhd"></label><label>Secretário(a)<input id="mfhs" disabled></label><label class="w2">Descrição<textarea id="mfhx" rows="2" maxlength="5000" placeholder="Ex.: consagrado a diácono, mudança de congregação, motivo da disciplina..."></textarea></label></div>
           <div class="row" style="margin-top:12px"><span id="mfhe" class="er" style="margin:0 auto 0 0"></span><button type="button" id="mfha"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Adicionar ao histórico</button></div></div></div>
       <div class="card mf-pane" id="mfp5" role="tabpanel" aria-labelledby="mft5" hidden><h2 class="mf-h"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg>Observações</h2>
         <label>Informações complementares<textarea data-k="observacoes" id="mfobs" rows="7" maxlength="2000" placeholder="Informações complementares sobre o membro..."></textarea></label><p class="hint" id="mfobsn" style="margin-top:6px;text-align:right"></p></div>
     </div></div>
-{% if admin %}  <div class="card" id="mfacesso" hidden aria-live="polite"></div>
-{% endif %}  <div class="card mf-bar"><div id="mfe" class="alert" role="alert"></div>
+  <div class="card mf-bar"><div id="mfe" class="alert" role="alert"></div>
     <div class="mf-bt"><button type="button" id="mflimpar"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Limpar formulário</button><span class="sp"></span><button type="button" class="d" id="mfrec" hidden>Recusar ficha</button><button type="button" id="mfcanc">Cancelar</button><button type="button" id="mfsc">Salvar e continuar<svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button><button type="button" class="p" id="mfsv"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Salvar cadastro</button></div></div>
 </section>
 
@@ -365,12 +363,30 @@
   <div id="lge" class="alert" role="alert"></div><div class="card flush" id="lgb"></div>
 </section>{% endif %}
 {% if admin %}<section id="fp" hidden aria-labelledby="h-fp">
-  <div class="ph-page"><div class="ph-t"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-clip"/></svg></span><div><h1 id="h-fp">Fichas do Portal</h1><p class="s">O que os membros enviam pelo portal fica aqui, separado do cadastro oficial, até você verificar o cadastro e concluir a conferência ou recusar a ficha.</p></div></div></div>
+  <div class="ph-page"><div class="ph-t"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-clip"/></svg></span><div><h1 id="h-fp">Fichas do Portal</h1><p class="s">Fichas enviadas pelos membros e configuração do Portal do Membro</p></div></div></div>
+  <div class="tabs tabs-h" role="tablist" aria-label="Seções de Fichas do Portal"><button type="button" class="tab" role="tab" id="tab-fp-fi" aria-selected="true" aria-controls="fp-fi"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Fichas recebidas</button><button type="button" class="tab" role="tab" id="tab-fp-pm" aria-selected="false" aria-controls="fp-pm"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Portal do Membro</button></div>
+  <div id="fp-fi" role="tabpanel" aria-labelledby="tab-fp-fi">
   <div id="fpe" class="alert" role="alert"></div>
   <div class="card flush">
     <div class="bar-f"><span class="selw"><select id="fps" aria-label="Situação da ficha"><option value="pendente">Aguardando análise</option><option value="aprovada">Aprovadas</option><option value="recusada">Recusadas</option><option value="substituida">Substituídas</option><option value="todas">Todas</option></select></span></div>
     <div class="t"><table class="rt"><thead><tr><th>Enviada em</th><th>Nome</th><th>Tipo</th><th>Situação</th><th>Decisão</th><th class="ac">Ações</th></tr></thead><tbody id="fpt"></tbody></table></div>
     <div class="vazio" id="fpv" hidden><b>Nenhuma ficha nesta situação.</b></div>
+  </div>
+  </div>
+  <div class="card" id="fp-pm" role="tabpanel" aria-labelledby="tab-fp-pm" hidden>
+    <h2 class="card-h pa-h" id="h-fp-pm"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Portal do Membro <span class="pa-b nao" id="pm-b">Carregando…</span></h2>
+    <p class="s" style="margin-bottom:0">O membro entra com a senha do portal, o nome completo e a data de nascimento, e atualiza somente o próprio cadastro.</p>
+    <div class="pm-sw"><button type="button" class="sw" role="switch" id="pm-sw" aria-checked="false" aria-labelledby="pm-swl" disabled><span class="sw-k" aria-hidden="true"></span></button><span id="pm-swl" class="pm-swl">Portal desativado</span></div>
+    <div id="pm-off" class="pm-box" hidden><p style="margin:0">Enquanto estiver desativado, quem tentar entrar vê a mensagem: <b>“O acesso está temporariamente indisponível, fale com o secretário!”</b></p></div>
+    <div id="pm-on" hidden>
+      <div class="pm-cod" aria-live="polite"><span>Senha do portal (vale para todos os membros)</span><code id="pm-cod" aria-label="Senha do portal">––––––––</code></div>
+      <div class="pm-end"><span>Endereço para os membros</span><code id="pm-url"></code></div>
+      <div class="pa-acts"><button type="button" class="p" id="pm-cm">Copiar mensagem para enviar</button><button type="button" id="pm-cs">Copiar senha</button><button type="button" id="pm-cl">Copiar endereço</button><button type="button" id="pm-ns">Gerar nova senha</button></div>
+      <p class="hint" style="margin:10px 0 0">Nova senha encerra as sessões abertas. Ao desativar, a senha é apagada.</p>
+    </div>
+    <div id="pm-er" class="alert" role="alert"></div>
+    <p class="hint" id="pm-ult" style="margin:var(--s4) 0 0"></p>
+    <details class="pa-it" id="pm-lg" hidden><summary>Histórico do portal</summary><ul id="pm-lgl"></ul></details>
   </div>
 </section>{% endif %}
 {% if admin %}<section id="au" hidden aria-labelledby="h-au">
@@ -387,7 +403,7 @@
 <section id="cf" hidden aria-labelledby="h-cf">
   <div class="ph-page"><div class="ph-t"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-gear"/></svg></span><div><h1 id="h-cf">Configuração</h1><p class="s">Ajustes gerais do sistema</p></div></div></div>
   <div class="cfg">
-  <div class="tabs" role="tablist" aria-label="Seções da configuração"><button type="button" class="tab" role="tab" id="tab-fx" aria-selected="true" aria-controls="cf-fx"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Faixa etária</button><button type="button" class="tab" role="tab" id="tab-fonte" aria-selected="false" aria-controls="cf-fonte"><svg class="ic" aria-hidden="true"><use href="#i-type"/></svg>Fonte</button><button type="button" class="tab" role="tab" id="tab-pm" aria-selected="false" aria-controls="cf-pm"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Portal do Membro</button></div>
+  <div class="tabs" role="tablist" aria-label="Seções da configuração"><button type="button" class="tab" role="tab" id="tab-fx" aria-selected="true" aria-controls="cf-fx"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Faixa etária</button><button type="button" class="tab" role="tab" id="tab-fonte" aria-selected="false" aria-controls="cf-fonte"><svg class="ic" aria-hidden="true"><use href="#i-type"/></svg>Fonte</button></div>
   <div>
   <div class="card" id="cf-fx" role="tabpanel" aria-labelledby="tab-fx">
     <h2 class="card-h"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Faixa etária</h2>
@@ -410,21 +426,6 @@
       <button type="button" class="opt" role="radio" aria-checked="false" data-fonte-op="padrao"><span class="aa" style="font-size:22px">Aa</span><b>Padrão</b><span class="d">Tamanho atual do sistema.</span></button>
       <button type="button" class="opt" role="radio" aria-checked="false" data-fonte-op="grande"><span class="aa" style="font-size:28px">Aa</span><b>Grande</b><span class="d">Letras maiores, leitura mais fácil.</span></button>
     </div>
-  </div>
-  <div class="card" id="cf-pm" role="tabpanel" aria-labelledby="tab-pm" hidden>
-    <h2 class="card-h pa-h"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Portal do Membro <span class="pa-b nao" id="pm-b">Carregando…</span></h2>
-    <p class="s" style="margin-bottom:0">Os próprios membros ajudam a manter o cadastro atualizado. Com o portal ativado, o membro entra com a <b>senha do portal</b>, o <b>nome completo</b> e a <b>data de nascimento</b> e vê somente as 3 primeiras seções do próprio cadastro (Dados Pessoais, Endereço e Dados Eclesiásticos). Ele não acessa mais nada do sistema.</p>
-    <div class="pm-sw"><button type="button" class="sw" role="switch" id="pm-sw" aria-checked="false" aria-labelledby="pm-swl" disabled><span class="sw-k" aria-hidden="true"></span></button><span id="pm-swl" class="pm-swl">Portal desativado</span></div>
-    <div id="pm-off" class="pm-box" hidden><p style="margin:0">Enquanto estiver desativado, quem tentar entrar vê a mensagem: <b>“O acesso está temporariamente indisponível, fale com o secretário!”</b></p></div>
-    <div id="pm-on" hidden>
-      <div class="pm-cod" aria-live="polite"><span>Senha do portal (vale para todos os membros)</span><code id="pm-cod" aria-label="Senha do portal">––––––––</code></div>
-      <div class="pm-end"><span>Endereço para os membros</span><code id="pm-url"></code></div>
-      <div class="pa-acts"><button type="button" class="p" id="pm-cm">Copiar mensagem para enviar</button><button type="button" id="pm-cs">Copiar senha</button><button type="button" id="pm-cl">Copiar endereço</button><button type="button" id="pm-ns">Gerar nova senha</button></div>
-      <p class="hint" style="margin:10px 0 0">A senha fica a mesma enquanto o portal estiver ativado. Ao desativar, ela é apagada; ao ativar de novo, uma nova senha aleatória é gerada. Gerar uma nova senha encerra na hora as sessões abertas.</p>
-    </div>
-    <div id="pm-er" class="alert" role="alert"></div>
-    <p class="hint" id="pm-ult" style="margin:var(--s4) 0 0"></p>
-    <details class="pa-it" id="pm-lg" hidden><summary>Histórico do portal</summary><ul id="pm-lgl"></ul></details>
   </div>
   </div></div>
 </section>
@@ -460,7 +461,7 @@ $('#bell').onclick=()=>toast('Você não tem notificações no momento.');$('#me
 window.addEventListener('resize',()=>{if(innerWidth>900&&side.classList.contains('on'))menu(false);sync()});
 const NOMES={home:'Início',oc:'Ocorrências',mb:'Membros',cart:'Carteirinhas',an:'Aniversariantes',ag:'Agenda',rl:'Relatórios',cg:'Congregações',us:'Usuários',fp:'Fichas do Portal',lg:'LGPD',au:'Auditoria',cf:'Configuração',pf:'Meu perfil',mf:'Cadastro de membro'};
 function show(v){if(!ADMIN&&['cg','cf','us','cart'].includes(v))v='home';
- if(v!='mf'&&MF.dirty&&!$('#mf').hidden){ask('Descartar alterações?','Há alterações não salvas neste cadastro. Se você sair agora, elas serão perdidas.','Sim, descartar',()=>{MF.dirty=false;show(v)});menu(false);return}['home','oc','mb','cart','mf','an','ag','rl','cg','cf','us','fp','lg','au','pf'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=i!=v});$('#bc').innerHTML=v=='home'?'':`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<span>${NOMES[v]}</span>`;document.querySelectorAll('.menu a[data-v]').forEach(a=>{const on=a.dataset.v==(v=='mf'?'mb':v);a.classList.toggle('on',on);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});menu(false);window.scrollTo(0,0);if(v=='home'){painel();agHome()}if(v=='oc'){lista();ocKpi()}if(v=='mb'){membros(1);mbKpi()}if(v=='cart')cartCarrega();if(v=='an'){if(!ANIV_INI){ANIV_INI=true;$('#ames').value=String(new Date().getMonth()+1)}anivers();anKpi()}if(v=='pf')perfil();if(v=='ag')agenda();if(v=='rl'){if(!REL_INI){REL_INI=true;relPadrao()}relatorio()}if(v=='cg')congs();if(v=='cf')config();if(v=='us')usuarios();if(v=='au')auditoria();if(v=='fp')fichas();if(v=='lg')lgpd()}
+ if(v!='mf'&&MF.dirty&&!$('#mf').hidden){ask('Descartar alterações?','Há alterações não salvas neste cadastro. Se você sair agora, elas serão perdidas.','Sim, descartar',()=>{MF.dirty=false;show(v)});menu(false);return}['home','oc','mb','cart','mf','an','ag','rl','cg','cf','us','fp','lg','au','pf'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=i!=v});$('#bc').innerHTML=v=='home'?'':`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<span>${NOMES[v]}</span>`;document.querySelectorAll('.menu a[data-v]').forEach(a=>{const on=a.dataset.v==(v=='mf'?'mb':v);a.classList.toggle('on',on);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});menu(false);window.scrollTo(0,0);if(v=='home'){painel();agHome()}if(v=='oc'){lista();ocKpi()}if(v=='mb'){membros(1);mbKpi()}if(v=='cart')cartCarrega();if(v=='an'){if(!ANIV_INI){ANIV_INI=true;$('#ames').value=String(new Date().getMonth()+1)}anivers();anKpi()}if(v=='pf')perfil();if(v=='ag')agenda();if(v=='rl'){if(!REL_INI){REL_INI=true;relPadrao()}relatorio()}if(v=='cg')congs();if(v=='cf')config();if(v=='us')usuarios();if(v=='au')auditoria();if(v=='fp')fpAba('fi');if(v=='lg')lgpd()}
 document.querySelectorAll('.menu a[data-v]').forEach(a=>a.onclick=e=>{e.preventDefault();show(a.dataset.v)});
 $('#bc').onclick=e=>{const a=e.target.closest('a[data-v]');if(a){e.preventDefault();show(a.dataset.v)}};
 $('#qo').onclick=()=>{show('oc');form()};
@@ -706,16 +707,16 @@ const MFOBR=['nome','data_nascimento','sexo','estado_civil','cpf','cep','logrado
 const mfNumExige=()=>ADMIN&&!MF.id&&!$('#mfnumauto').checked;
 const mfFaltam=()=>[...MFOBR,...(mfNumExige()?['numero_identificacao']:[])].filter(k=>{if(k=='cpf'&&$('#mfsemcpf').checked)return false;if(k=='numero'&&$('#mfsemnum').checked)return false;return !String(mfK(k).value||'').trim()}).map(k=>({campo:k,msg:'Este campo é obrigatório'}));
 /* Número de identificação: sugestão (não reserva; a reserva é feita pelo servidor ao salvar) */
-function mfNumAuto(on){const i=mfK('numero_identificacao'),n=$('#mfnumn'),pad='Desmarcado por padrão. Quando marcado, o sistema reserva o próximo número disponível, sem duplicidade.';
+function mfNumAuto(on){const i=mfK('numero_identificacao'),n=$('#mfnumn'),pad='Quatro dígitos, ex.: 0121. Uso interno da secretaria.';
  if(!on){if(i.readOnly)i.value='';i.readOnly=false;n.textContent=pad;mfLimpaCampo(i);return}
- i.value='';i.readOnly=true;n.textContent='Buscando o próximo número...';mfLimpaCampo(i);
+ i.value='';i.readOnly=true;n.textContent='Buscando…';mfLimpaCampo(i);
  api('/api/membros/identificacao/proximo').then(r=>{if(!$('#mfnumauto').checked)return;
-  if(r.ok){i.value=r.j.proximo;n.textContent='Próximo número disponível: '+r.j.proximo+'. Ele só é reservado ao salvar; se outro cadastro for salvo antes, o sistema usa o próximo livre.'}
+  if(r.ok){i.value=r.j.proximo;n.textContent='Próximo disponível: '+r.j.proximo+' (reservado ao salvar).'}
   else{$('#mfnumauto').checked=false;i.readOnly=false;n.textContent=pad;toast(r.j.erro||'Não foi possível sugerir o próximo número','err')}})}
 function mfNumPrepara(v){const i=mfK('numero_identificacao'),k=$('#mfnumauto'),tem=!!(v&&v.numero_identificacao);
  k.checked=false;i.readOnly=false;i.disabled=!ADMIN;$('#mflauto').style.display=ADMIN?'':'none';k.disabled=tem;
  $('#mfnumreq').style.display=ADMIN&&!MF.id?'':'none';
- $('#mfnumn').textContent=ADMIN?'Desmarcado por padrão. Quando marcado, o sistema reserva o próximo número disponível, sem duplicidade.':'Somente o Administrador atribui ou altera o número de identificação.'}
+ $('#mfnumn').textContent=ADMIN?'Quatro dígitos, ex.: 0121. Uso interno da secretaria.':'Somente o Administrador atribui ou altera o número.'}
 function markMF(er){er.forEach(m=>{let k=m.campo;if(!k){const lg=m.msg.match(/^Campo muito longo: (\w+)\./);if(lg)k=lg[1];else{const x=MAPM.find(([re])=>re.test(m.msg));if(x)k=x[1]}}if(k)fieldErr(mfK(k),/obrigatório\.?$/.test(m.msg)?'Este campo é obrigatório':m.msg)});mfMarcaErros();
  const f=document.querySelector('#mf label.invalid input,#mf label.invalid select,#mf label.invalid textarea');if(f){mfTab(+f.closest('.mf-pane').id.slice(3));requestAnimationFrame(()=>{f.scrollIntoView({block:'center',behavior:'smooth'});foco(f)})}}
 function mfVisib(){const m=mfK('status_membresia').value=='Membro',s=['Desligado','Faleceu'].includes(mfK('status').value);$('#mflcg').style.display=m?'flex':'none';$('#mflsd').style.display=$('#mflfs').style.display=s?'flex':'none'}
@@ -728,7 +729,7 @@ function mfBuild(){if(MF.built)return;MF.built=true;const K=M.membros,opt=(arr,v
  mfTabsArrastar();
  const sujo=()=>{MF.dirty=true};$('#mf').addEventListener('input',e=>{sujo();if(e.target.id=='mfobs')mfObsN()});$('#mf').addEventListener('change',sujo);
  $('#mf').addEventListener('input',e=>cepInput(e.target));
- $('#mfnumauto').onchange=e=>mfNumAuto(e.target.checked);$('#mfsemcpf').onchange=e=>mfSemCpf(e.target.checked,true);$('#mfsemnum').onchange=e=>mfSemNum(e.target.checked,true);
+ $('#mfnumauto').onchange=e=>mfNumAuto(e.target.checked);mfK('numero_identificacao').addEventListener('blur',e=>{const v=e.target.value.trim();if(/^\d{1,3}$/.test(v)&&+v>0)e.target.value=v.padStart(4,'0')});$('#mfsemcpf').onchange=e=>mfSemCpf(e.target.checked,true);$('#mfsemnum').onchange=e=>mfSemNum(e.target.checked,true);
  /* ao corrigir um campo, o aviso dele some na hora */
  const lim=e=>{if(e.target.dataset&&e.target.dataset.k)mfLimpaCampo(e.target)};$('#mf').addEventListener('input',lim);$('#mf').addEventListener('change',lim);
  /* celular: o campo em edição fica visível acima do teclado e a barra de botões deixa de ficar fixa enquanto digita */
@@ -760,7 +761,7 @@ const mfHist=()=>{$('#mfhist').innerHTML=histTab(MF.o?MF.o.historico:[],MF.pend,
 async function mfOpen(id,tab){let o=null;if(id){const r=await api('/api/membros/'+id);if(!r.ok){toast(r.j.erro||'Não foi possível abrir o membro','err');return}o=r.j}
  mfBuild();MF.id=id||null;MF.o=o;MF.pend=[];MF.foto=null;MF.fotoRem=false;MF.dirty=false;MF.fichaFoto=null;mfModo(null);mfCarrega(o);mfHist();mfFotoMsg('');mfFotoVer();
  $('#h-mf').textContent=o?'Editar membro':'Cadastro de Membro';$('#mf-sub').textContent=o?o.nome:'Mantenha o cadastro dos membros da igreja sempre atualizado';$('#mflimpar').style.display=o?'none':'';
- MF.go=true;show('mf');MF.go=false;$('#bc').innerHTML=`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<a href="#" data-v="mb">Membros</a>${ico('chev-r')}<span>${o?'Editar':'Novo cadastro'}</span>`;mfTab(tab||1);foco(mfK('nome'));if(ADMIN)acessoVer(MF.id)}
+ MF.go=true;show('mf');MF.go=false;$('#bc').innerHTML=`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<a href="#" data-v="mb">Membros</a>${ico('chev-r')}<span>${o?'Editar':'Novo cadastro'}</span>`;mfTab(tab||1);foco(mfK('nome'));}
 const ficha=id=>mfOpen(id);
 /* ----- Ficha do Portal aberta no formulário de membro: a Secretaria verifica, completa e conclui a conferência ou recusa ----- */
 function mfModo(f,campos){MF.ficha=f?f.id:null;const b=$('#mffic');
@@ -773,46 +774,12 @@ async function fichaConferir(id){const r=await api('/api/portal/fichas/'+id);if(
  mfBuild();MF.id=f.membro_id||null;MF.o=o;MF.pend=[];MF.foto=null;MF.fotoRem=false;MF.dirty=false;MF.fichaFoto=f.foto_nova?'/api/portal/fichas/'+f.id+'/foto':null;
  mfCarrega(o);mfHist();mfFotoMsg('');mfFotoVer();mfModo(f,f.campos);
  $('#h-mf').textContent='Verificar cadastro';$('#mf-sub').textContent=(f.dados&&f.dados.nome)||f.enviada_por_nome;$('#mflimpar').style.display='none';
- MF.go=true;show('mf');MF.go=false;$('#bc').innerHTML=`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<a href="#" data-v="fp">Fichas do Portal</a>${ico('chev-r')}<span>Verificar cadastro</span>`;mfTab(1);foco(mfK('nome'));if(ADMIN)acessoVer(MF.id)}
+ MF.go=true;show('mf');MF.go=false;$('#bc').innerHTML=`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<a href="#" data-v="fp">Fichas do Portal</a>${ico('chev-r')}<span>Verificar cadastro</span>`;mfTab(1);foco(mfK('nome'))}
 function fichaRecusar(id,depois){ask('Recusar ficha','Informe a justificativa. O membro verá o motivo no portal (quando houver acompanhamento) e o cadastro oficial não será alterado.<br><label style="display:block;margin-top:.6rem">Justificativa<input id="fpj" maxlength="500" style="width:100%"></label>','Recusar',async()=>{const x=await api('/api/portal/fichas/'+id+'/recusar',{m:'POST',b:{justificativa:($('#fpj')||{}).value||''}});if(x.ok){toast('Ficha recusada');if(depois)depois();else fichas()}else toast(x.j.erro||'Não foi possível recusar','err')})}
 
-/* ===== Acesso ao Portal do Membro (SOMENTE administrador; o servidor também bloqueia qualquer outro usuário) ===== */
-const ACROT={nome:'Nome completo',data_nascimento:'Data de nascimento',sexo:'Sexo',estado_civil:'Estado civil',cpf:'CPF',sem_cpf:'Não possui CPF',cep:'CEP',logradouro:'Logradouro',numero:'Número',complemento:'Complemento',bairro:'Bairro',cidade:'Cidade',uf:'UF',congregacao_id:'Congregação',data_conversao:'Data de conversão',data_batismo:'Data de batismo',foto:'Foto'};
-const ACLOG={liberou:'Acesso liberado',nova_senha:'Nova senha temporária gerada',revogou:'Acesso revogado',troca_senha_inicial:'Senha inicial trocada pelo membro',troca_senha:'Senha alterada pelo membro'};
+/* datas legíveis (usadas também em Fichas do Portal) */
 const fdh=d=>{if(!d)return '–';const x=new Date(d);return x.toLocaleDateString('pt-BR')+' '+x.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})};
 const acV=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v))?fd(v):v;
-let AC={id:null};
-async function acessoVer(id){const box=$('#mfacesso');if(!box)return;AC.id=id||null;
- if(!id){box.hidden=true;box.innerHTML='';return}
- const r=await api('/api/membros/'+id+'/acesso');if(!r.ok||AC.id!==id){box.hidden=true;return}
- const sit=r.j.situacao,a=r.j.acesso||{},rot={nao_liberado:['Acesso não liberado','nao'],ativo:['Acesso ativo','ativo'],revogado:['Acesso revogado','rev']}[sit];
- const it=(t,v)=>`<div><small>${t}</small><b>${H(v||'–')}</b></div>`;
- let info='',acts='';
- if(sit=='nao_liberado')info='<p class="hint" style="margin:10px 0 0">Este membro ainda não tem acesso ao portal.</p>';
- else{info=`<div class="pa-dl">${it('Login',a.login)}${it('Liberado em',fdh(a.liberado_em)+' · por '+a.liberado_por_nome)}${sit=='revogado'?it('Revogado em',fdh(a.revogado_em)+' · por '+a.revogado_por_nome):it('Último acesso',fdh(a.ultimo_acesso_em))}${sit=='ativo'?it('Senha inicial',a.trocar_senha?'Ainda não trocada pelo membro':'Já trocada pelo membro'):''}</div>`}
- if(sit=='ativo')acts=`<button type="button" data-ac="senha">${ico('key')}Gerar nova senha temporária</button><button type="button" class="d" data-ac="revogar">${ico('user-x')}Revogar acesso</button>`;
- else acts=`<button type="button" class="p" data-ac="liberar">${ico('user-plus')}Liberar acesso ao membro</button>`;
- const alt=(r.j.alteracoes||[]).map(x=>{const ks=Object.keys(x.campos||{});return `<details class="pa-it"><summary><b>${fdh(x.created_at)}</b> · ${H(x.usuario_nome)} · ${ks.length} campo${ks.length>1?'s':''}</summary><ul>${ks.map(k=>`<li><b>${H(ACROT[k]||k)}</b>: ${H(acV(x.campos[k].antes)||'(vazio)')} → ${H(acV(x.campos[k].depois)||'(vazio)')}</li>`).join('')}</ul></details>`}).join('');
- const lg=(r.j.log||[]).map(x=>`<li>${fdh(x.created_at)} · ${H(ACLOG[x.acao]||x.acao)} · ${H(x.por_nome)}</li>`).join('');
- box.innerHTML=`<h2 class="mf-h pa-h">${ico('shield')}Acesso ao Portal do Membro <span class="pa-b ${rot[1]}">${rot[0]}</span></h2>
-  <p class="hint" style="margin:0">O membro entra com login e senha individuais, vê somente o próprio cadastro e não altera o Status da membresia. Esta situação é independente da situação da membresia. Somente o administrador libera ou revoga.</p>
-  ${info}<div class="pa-acts">${acts}</div>
-  ${alt?`<h3 class="pa-s">Alterações feitas pelo próprio membro</h3>${alt}`:''}
-  ${lg?`<details class="pa-it"><summary><b>Registro de liberações e senhas</b></summary><ul>${lg}</ul></details>`:''}`;
- box.hidden=false}
-function acessoCred(r,titulo){const txt=`Acesso ao sistema da Secretaria Geral\nEndereço: ${location.origin}/login\nLogin: ${r.login}\nSenha provisória: ${r.senha}\nNo primeiro acesso você criará a sua senha pessoal.`;
- open_(`<h2>${H(titulo)}</h2><p class="hint">Entregue estas credenciais a <b>${H(r.nome)}</b>. <b>A senha aparece somente agora</b>: depois de fechar esta janela ela não poderá ser consultada novamente (se esquecer, gere uma nova senha temporária).</p>
-  <div class="pa-cred"><div><span>Login</span><code>${H(r.login)}</code></div><div><span>Senha provisória</span><code>${H(r.senha)}</code></div></div>
-  <p class="hint">O membro será obrigado a criar uma nova senha no primeiro acesso.</p><div id="me"></div>
-  <div class="row"><button type="button" id="cpf_">Fechar</button><button type="button" class="p" id="cpc">${ico('copy')}Copiar credenciais</button></div>`,'sm');
- const fim=()=>{close();acessoVer(AC.id)};$('#cpf_').onclick=fim;$('#xc').onclick=fim;
- $('#cpc').onclick=async()=>{let ok=false;try{await navigator.clipboard.writeText(txt);ok=true}catch(_){try{const t=document.createElement('textarea');t.value=txt;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();ok=document.execCommand('copy');t.remove()}catch(__){}}
-  if(ok){toast('Credenciais copiadas')}else{toast('Não foi possível copiar automaticamente. Selecione e copie o texto manualmente.','err')}}}
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#mfacesso [data-ac]');if(!b||!ADMIN||!AC.id)return;const id=AC.id,nome=MF.o?MF.o.nome:'o membro',q=b.dataset.ac;
- const chama=async(url,titulo)=>{const r=await api('/api/membros/'+id+'/acesso/'+url,{m:'POST',b:{}});if(!r.ok){toast(r.j.erro||'Não foi possível concluir a ação.','err');acessoVer(id);return}setTimeout(()=>acessoCred(r.j,titulo),60)};
- if(q=='liberar')ask('Liberar acesso ao membro',`Será criado um login e uma senha inicial aleatória para <b>${H(nome)}</b>. A senha aparece somente uma vez, para você entregar ao membro, e ele terá de trocá-la no primeiro acesso.`,'Sim, liberar acesso',()=>chama('liberar','Acesso liberado'),false);
- else if(q=='senha')ask('Gerar nova senha temporária',`A senha atual de <b>${H(nome)}</b> deixará de valer imediatamente e as sessões abertas dele serão encerradas. Uma nova senha temporária será gerada e ele terá de trocá-la no próximo acesso.`,'Sim, gerar nova senha',()=>chama('nova-senha','Nova senha temporária'),false);
- else if(q=='revogar')ask('Revogar acesso',`<b>${H(nome)}</b> não conseguirá mais entrar e as sessões abertas serão encerradas agora. O cadastro e todo o histórico são mantidos, e a situação da membresia não muda. Você poderá liberar o acesso novamente depois.`,'Sim, revogar acesso',async()=>{const r=await api('/api/membros/'+id+'/acesso/revogar',{m:'POST',b:{}});if(r.ok)toast('Acesso revogado');else toast(r.j.erro||'Não foi possível revogar.','err');acessoVer(id)})});
 async function mfSalvar(continuar){clearErr($('#mf'));$('#mfe').textContent='';mfMarcaErros();
  const dd=$('#mfhd').value,tt=$('#mfhx').value.trim();let extra=[];
  if(dd||tt){if(!dd||!tt){$('#mfe').textContent='Complete a data e a descrição do histórico (ou limpe os campos) antes de salvar.';mfTab(4);return}extra=[{data:dd,descricao:tt}]}
@@ -895,8 +862,12 @@ const PREF=(k,v)=>{try{if(v!==undefined)localStorage.setItem(k,v);return localSt
 function marcaPref(){const f=PREF('sec_fonte')||'padrao';document.querySelectorAll('[data-fonte-op]').forEach(b=>b.setAttribute('aria-checked',b.dataset.fonteOp==f))}
 function aplicaPref(v){PREF('sec_fonte',v);v=='padrao'?document.documentElement.removeAttribute('data-fonte'):document.documentElement.setAttribute('data-fonte',v);marcaPref()}
 document.querySelectorAll('[data-fonte-op]').forEach(b=>b.onclick=()=>aplicaPref(b.dataset.fonteOp));
-const CFTABS=['fx','fonte','pm'];
-CFTABS.forEach(k=>$('#tab-'+k).onclick=()=>{CFTABS.forEach(o=>{$('#tab-'+o).setAttribute('aria-selected',o==k);$('#cf-'+o).hidden=o!=k});if(k=='pm')pmCarrega()});
+const CFTABS=['fx','fonte'];
+CFTABS.forEach(k=>$('#tab-'+k).onclick=()=>{CFTABS.forEach(o=>{$('#tab-'+o).setAttribute('aria-selected',o==k);$('#cf-'+o).hidden=o!=k})});
+/* Fichas do Portal: abas "Fichas recebidas" e "Portal do Membro" (o painel do portal é o mesmo de antes, só mudou de lugar) */
+const FPTABS=['fi','pm'];
+function fpAba(k){FPTABS.forEach(o=>{const t=$('#tab-fp-'+o);if(!t)return;t.setAttribute('aria-selected',o==k);$('#fp-'+o).hidden=o!=k});if(k=='pm')pmCarrega();else fichas()}
+if(ADMIN)FPTABS.forEach(k=>$('#tab-fp-'+k).onclick=()=>fpAba(k));
 marcaPref();
 const FXS=['crianca','adolescente','jovem','adulto'];let FXPAD={crianca:11,adolescente:17,jovem:29,adulto:59};
 function fxRange(){let de=0;FXS.forEach(k=>{$('#fxde-'+k).textContent=de;const v=$('#fx-'+k).value;de=v!==''&&!isNaN(+v)?+v+1:'?'});$('#fxde-idoso').textContent=de}
@@ -910,7 +881,7 @@ $('#fxs').onclick=async()=>{clearErr($('#cf-fx'));$('#fxer').textContent='';cons
  if(r.ok){toast('Faixas etárias salvas com sucesso');FXS.forEach(k=>$('#fx-'+k).value=r.j.faixas.find(f=>f.slug==k).ate);fxRange();return}
  const er=r.j.erros||[{msg:r.j.erro}];$('#fxer').innerHTML=er.map(x=>H(x.msg)).join('<br>');
  er.forEach(x=>{const i=x.campo&&$('#fx-'+x.campo);if(i){i.closest('label').classList.add('invalid');i.setAttribute('aria-invalid','true')}});const f=$('#cf-fx label.invalid input');if(f)foco(f)};
-/* ===== Configuração > Portal do Membro (chave geral + senha única de 8 dígitos; somente administrador) ===== */
+/* ===== Fichas do Portal > Portal do Membro (chave geral + senha única de 8 dígitos; somente administrador) ===== */
 const PMA={rotulo:{on:'Portal ativado',off:'Portal desativado'},LG:{ativou:'Portal ativado',desativou:'Portal desativado',nova_senha:'Nova senha gerada'}};let PM=null;
 function pmTela(j){PM=j;const on=!!j.ativo,b=$('#pm-b'),sw=$('#pm-sw');
  b.textContent=on?PMA.rotulo.on:PMA.rotulo.off;b.className='pa-b '+(on?'ativo':'rev');
