@@ -1,53 +1,100 @@
 """Gerador do PDF de carteirinhas: UM arquivo, com FRENTE e VERSO de cada membro em páginas consecutivas.
 
-MODELO "CARTÃO DE MEMBRO" (Igreja Evangélica Assembleia de Deus em Expansão): frente com número, foto, cargo, nome, filiação,
-nascimento, batismo, emissão e endereço; verso com avisos, versículo e assinatura do pastor presidente.
-O QR Code NÃO é desenhado: só entra se fizer parte do modelo aprovado.
+MODELO "CARTÃO DE MEMBRO" (Igreja Evangélica Assembleia de Deus em Expansão), reproduzido da arte oficial do cliente
+(arquivo CorelDRAW "Cartão - 0120"): mesmas medidas (90 x 61,3 mm), mesmo fundo (ondas azuis, faixa e peixe), mesmos logotipos e
+as posições, tamanhos e cores de texto medidos na arte. As coordenadas abaixo estão em CENTÍMETROS a partir do canto superior
+esquerdo do cartão, exatamente como na arte original.
 
-ARTE: o fundo (peixe azul e ondas) é desenhado em vetor, sem arquivo externo. Para usar a arte oficial, coloque os arquivos abaixo em
-`static/images/` (se existirem, substituem o desenho; se não existirem, o sistema usa o desenho vetorial):
-  - carteirinha_logo.png          logotipo (de preferência PNG com fundo transparente, 600 px ou mais)
-  - carteirinha_fundo_frente.png  fundo da frente (proporção 85,6 x 54 mm; 1011 x 638 px ou maior)
-  - carteirinha_fundo_verso.png   fundo do verso (mesma proporção)
-Os textos fixos (nome da igreja, endereço, pastor, avisos do verso, prefixo do número) ficam em MODELO, logo abaixo.
+ARQUIVOS DA ARTE (já incluídos no projeto):
+  static/images/carteirinha_fundo_frente.jpg  fundo da frente (ondas, faixa azul e peixe), 600 dpi
+  static/images/carteirinha_fundo_verso.jpg   fundo do verso, 600 dpi
+  static/images/carteirinha_logo_frente.png   logotipo com o globo (frente), fundo transparente
+  static/images/carteirinha_logo_verso.png    logotipo "ADE" (verso), fundo transparente
+  static/fonts/carteirinha/*.ttf              fontes livres equivalentes às da arte (licenças em licencas/)
+Se algum arquivo faltar, o cartão continua sendo gerado (fundo liso e fontes padrão do PDF), nunca quebra a emissão.
 
+Fontes da arte -> fontes livres usadas: Calisto MT -> Crimson Text; Humanst521 BT -> Gillius ADF; Times New Roman -> Liberation Serif;
+Arial -> Liberation Sans; Arial Black -> Archivo Black; Open Sans, Roboto, Roboto Condensed e Montserrat são as mesmas da arte.
+
+Os textos fixos (nome da igreja, endereço, pastor, avisos, versículo, prefixo do número) ficam em MODELO, logo abaixo.
+O QR Code NÃO é desenhado: não faz parte do modelo aprovado.
 Dependência: reportlab (traz o Pillow). Importada só ao gerar, para o resto do sistema funcionar mesmo sem ela."""
 import io, os
 from datetime import date, datetime
 
 MODELO = dict(
-    largura_mm=85.6, altura_mm=54.0,     # formato de cartão (ISO/IEC 7810 ID-1); cada página = um lado do cartão
+    largura_mm=90.0, altura_mm=61.3,     # medidas da arte original; cada página = um lado do cartão
     prefixo_numero="ADE",                # aparece como "ADE - 0120" (o número gravado no cadastro continua só "0120")
     igreja_linhas=("IGREJA EVANGÉLICA", "ASSEMBLEIA DE DEUS", "EM EXPANSÃO"),
     titulo="CARTÃO DE MEMBRO",
     igreja_verso="IGREJA EVANGÉLICA ASSEMBLEIA DE DEUS EM EXPANSÃO",
     endereco=("AV. SENADOR DOUTEL DE ANDRADE, 522", "EXPANSÃO B - PAPUCAIA"),
-    avisos_verso=("-Este cartão é pessoal e intransferível;",
+    avisos_verso=("-Este cartão é pessoal e intransferível;",          # uma linha da arte por item (mesmas quebras do original)
                   "-Válido somente com Carta de Recomendação;",
-                  "-Devolvê-lo à Secretaria em caso de desligamento ou mudança para outros campos eclesiásticos."),
-    versiculo="‘Mas vós sois a geração eleita, o sacerdócio real, o povo adquirido, para que anuncieis as virtudes daquele que vos chamou das trevas para sua maravilhosa luz.’ 1 Pe 2:9",
+                  "-Devolvê-lo à Secretaria em caso de desligamento",
+                  "ou mudança para outros campos eclesiásticos."),
+    versiculo=("‘Mas vós sois a geração eleita, o sacerdócio real, o povo adquirido, para que",
+               "anuncieis as virtudes daquele que vos chamou das trevas para sua maravilhosa luz.’ 1Pe 2:9"),
     pastor=("Pr. Antônio Parrini", "Pr. Presidente"),
     emissao=None,                        # None = data de hoje (America/Sao_Paulo) no momento de gerar o arquivo
 )
 
-AZUL = (0.07, 0.17, 0.45)       # azul-marinho dos textos
-AZUL_ESC = (0.03, 0.12, 0.40)   # faixas
-AZUL_PEIXE = (0.10, 0.36, 0.72)
-_IMG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "images")
-FS = 0.78   # fator das fontes: os tamanhos abaixo são do desenho de referência e são reduzidos para o cartão real
-_REF_W, _REF_H = 502.0, 355.0   # medidas do desenho de referência (cada cartão do modelo); tudo é escalado para o tamanho real
+_AQUI = os.path.dirname(os.path.abspath(__file__))
+_IMG = os.path.join(_AQUI, "static", "images")
+_FONTES_DIR = os.path.join(_AQUI, "static", "fonts", "carteirinha")
+_REF_W, _REF_H = 9.0, 6.13          # medidas da arte em cm; tudo é escalado para largura_mm x altura_mm
+
+# cores da arte
+NAVY = (0x19 / 255, 0x2e / 255, 0x54 / 255)    # #192e54 número, nome da igreja, título, moldura da foto
+PRETO = (0x1b / 255, 0x19 / 255, 0x18 / 255)   # #1b1918 rótulos, dados e bordas das caixas da frente
+BORDA_VERSO = (0x07 / 255, 0x1d / 255, 0x47 / 255)  # #071d47 bordas das caixas do verso
+AZUL_EMISSAO = (0x6a / 255, 0xa7 / 255, 0xfc / 255)  # #6aa7fc data de emissão
+BRANCO = (1, 1, 1)
+AZUL_FAIXA = (1 / 255, 74 / 255, 175 / 255)    # faixa (só usada se o fundo oficial não estiver presente)
+
+# papel -> (arquivo .ttf, fonte padrão do PDF se o arquivo faltar)
+_FONTES = {
+    "numero":    ("ArchivoBlack-Regular.ttf", "Helvetica-Bold"),
+    "igreja":    ("Roboto-Black.ttf", "Helvetica-Bold"),
+    "titulo":    ("OpenSans-ExtraBold.ttf", "Helvetica-Bold"),
+    "rotulo":    ("CrimsonText-Regular.ttf", "Times-Roman"),
+    "dado":      ("GilliusADF-Regular.ttf", "Helvetica"),
+    "cargo":     ("LiberationSerif-Regular.ttf", "Times-Roman"),
+    "arial":     ("LiberationSans-Regular.ttf", "Helvetica"),
+    "cabecalho": ("Roboto-Regular.ttf", "Helvetica"),
+    "condensada": ("RobotoCondensed-Regular.ttf", "Helvetica"),
+    "pastor":    ("Montserrat-SemiBold.ttf", "Helvetica-Bold"),
+    "foto":      ("OpenSans-Regular.ttf", "Helvetica"),
+}
+_REGISTRADAS = {}
+
+def _fonte(papel):
+    """Nome da fonte registrada no reportlab para o papel; cai para a fonte padrão do PDF se o .ttf não existir."""
+    if papel in _REGISTRADAS: return _REGISTRADAS[papel]
+    arq, padrao = _FONTES[papel]; nome = padrao
+    caminho = os.path.join(_FONTES_DIR, arq)
+    if os.path.isfile(caminho):
+        try:
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            nome = "Cart-" + arq[:-4]
+            if nome not in pdfmetrics.getRegisteredFontNames(): pdfmetrics.registerFont(TTFont(nome, caminho))
+        except Exception:
+            nome = padrao
+    _REGISTRADAS[papel] = nome
+    return nome
 
 def foto_para_cartao(raw):
-    """Bytes da foto do cadastro -> JPEG 3:4 reduzido (300x400) para caber bem no cartão; None se a imagem estiver ilegível."""
+    """Bytes da foto do cadastro -> JPEG 4:5 (400x500), a proporção da moldura da arte; None se a imagem estiver ilegível."""
     try:
         from PIL import Image, ImageOps
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
-        w, h = im.size; alvo = 3 / 4
+        w, h = im.size; alvo = 4 / 5
         if w / h > alvo:
             nw = int(h * alvo); x = (w - nw) // 2; im = im.crop((x, 0, x + nw, h))
         else:
             nh = int(w / alvo); y = (h - nh) // 2; im = im.crop((0, y, w, y + nh))
-        out = io.BytesIO(); im.resize((300, 400)).save(out, "JPEG", quality=85); return out.getvalue()
+        out = io.BytesIO(); im.resize((400, 500), Image.LANCZOS).save(out, "JPEG", quality=85); return out.getvalue()
     except Exception:
         return None
 
@@ -67,160 +114,124 @@ def _hoje():
         return date.today()
 
 class _Ctx:
-    """Converte as coordenadas do desenho de referência (px, origem no topo à esquerda) em pontos do PDF."""
-    def __init__(s, cv, mm, W, H, cfg):
-        s.cv, s.mm, s.W, s.H, s.cfg = cv, mm, W, H, cfg
+    """Converte cm da arte (origem no canto superior esquerdo) em pontos do PDF (origem no canto inferior esquerdo)."""
+    def __init__(s, cv, W, H, registro):
+        s.cv, s.W, s.H, s.reg = cv, W, H, registro
         s.sx, s.sy = W / _REF_W, H / _REF_H
-    def X(s, px): return px * s.sx
-    def Y(s, py): return s.H - py * s.sy
-    def w(s, px): return px * s.sx
-    def h(s, py): return py * s.sy
+    def X(s, cm): return cm * s.sx
+    def Y(s, cm): return s.H - cm * s.sy
+    def w(s, cm): return cm * s.sx
+    def h(s, cm): return cm * s.sy
 
-def _caber(c, txt, fonte, tam, larg_px, minimo=4.5):
-    """Reduz a fonte até caber em larg_px; no limite, corta com reticências (nunca estoura nem corta em silêncio)."""
+def _texto(c, x, base, txt, papel, tam, cor=PRETO, alinhar="e", esc=1.0, larg_max=None, tam_min=4.0):
+    """Escreve uma linha. x/base em cm (base = linha de base). esc = largura horizontal da letra (como na arte, em que alguns
+    textos são esticados ou condensados). Se não couber em larg_max: condensa até 75% da largura, depois reduz o tamanho
+    e, no limite, abrevia com reticências (nunca estoura a caixa nem corta em silêncio)."""
     from reportlab.pdfbase.pdfmetrics import stringWidth
-    larg = c.w(larg_px); t = tam; v = str(txt)
-    while stringWidth(v, fonte, t) > larg and t > minimo: t -= 0.25
-    while stringWidth(v, fonte, t) > larg and len(v) > 1: v = v[:-2].rstrip() + "…"
-    return v, t
+    fonte = _fonte(papel); v = str(txt); t = float(tam)
+    larg = (lambda s_, t_, e_: stringWidth(s_, fonte, t_) * e_)
+    if larg_max is not None:
+        lim = c.w(larg_max)
+        while larg(v, t, esc) > lim and esc > 0.75: esc = max(0.75, esc - 0.01)
+        while larg(v, t, esc) > lim and t > tam_min: t -= 0.25
+        while larg(v, t, esc) > lim and len(v) > 1: v = v[:-2].rstrip() + "…"
+    largura = larg(v, t, esc)
+    px = c.X(x) - (largura / 2 if alinhar == "c" else largura if alinhar == "d" else 0)
+    to = c.cv.beginText(); to.setFont(fonte, t); to.setHorizScale(esc * 100); to.setFillColorRGB(*cor)
+    to.setTextOrigin(px, c.Y(base)); to.textOut(v); c.cv.drawText(to)
+    if c.reg is not None: c.reg.append(v)
 
-def _texto(c, px, py, txt, fonte, tam, larg_px, cor=AZUL, centro=False):
-    v, t = _caber(c, txt, fonte, tam * FS, larg_px)
-    c.cv.setFillColorRGB(*cor); c.cv.setFont(fonte, t)
-    (c.cv.drawCentredString if centro else c.cv.drawString)(c.X(px), c.Y(py), v)
+def _caixa(c, x, y, larg, alt, raio, cor=PRETO, esp=0.02):
+    """Caixa branca de cantos arredondados (medidas em cm, como na arte)."""
+    cv = c.cv; cv.saveState(); cv.setFillColorRGB(1, 1, 1); cv.setStrokeColorRGB(*cor); cv.setLineWidth(c.w(esp))
+    cv.roundRect(c.X(x), c.Y(y + alt), c.w(larg), c.h(alt), c.w(raio), stroke=1, fill=1); cv.restoreState()
 
-def _caixa(c, px, py, larg, alt, raio=8, esp=0.8, cor=(0.35, 0.40, 0.55)):
-    cv = c.cv; cv.setFillColorRGB(1, 1, 1); cv.setStrokeColorRGB(*cor); cv.setLineWidth(esp)
-    cv.roundRect(c.X(px), c.Y(py + alt), c.w(larg), c.h(alt), min(c.w(raio), c.h(raio)), stroke=1, fill=1)
+def _imagem(c, arq, x, y, larg, alt):
+    caminho = os.path.join(_IMG, arq)
+    if not os.path.isfile(caminho): return False
+    try:
+        c.cv.drawImage(caminho, c.X(x), c.Y(y + alt), c.w(larg), c.h(alt), mask="auto"); return True
+    except Exception:
+        return False
 
-def _degrade(c, x, y, w, h, cores, vertical=False):
-    cv = c.cv; cv.saveState(); p = cv.beginPath(); p.rect(x, y, w, h); cv.clipPath(p, stroke=0, fill=0)
-    pts = [i / (len(cores) - 1) for i in range(len(cores))]
-    if vertical: cv.linearGradient(x, y + h, x, y, cores, pts, extend=True)
-    else: cv.linearGradient(x, y, x + w, y, cores, pts, extend=True)
-    cv.restoreState()
+def _fundo(c, lado):
+    if _imagem(c, f"carteirinha_fundo_{lado}.jpg", 0, 0, _REF_W, _REF_H): return
+    # reserva, só se a arte não estiver no servidor: fundo azul-claro e a faixa da arte
+    cv = c.cv; cv.setFillColorRGB(0.92, 0.95, 1.0); cv.rect(0, 0, c.W, c.H, stroke=0, fill=1)
+    cv.setFillColorRGB(*AZUL_FAIXA)
+    y0, y1 = (5.13, _REF_H) if lado == "frente" else (0.23, 1.051)
+    cv.rect(0, c.Y(y1), c.W, c.h(y1 - y0), stroke=0, fill=1)
 
-def _peixe(c, cx, topo=-10, base=365, larg=170, inclina=0):
-    """Peixe (ichthys) em vetor: duas curvas azuis grossas que se cruzam formando a cauda. cx/topo/base/larg no desenho de referência."""
-    cv = c.cv; cv.saveState(); cv.setLineCap(1); cv.setStrokeColorRGB(*AZUL_PEIXE)
-    meio = (topo + base) / 2; L = larg / 2
-    def curva(sinal, espessura, cor):
-        cv.setLineWidth(espessura * c.sx); cv.setStrokeColorRGB(*cor)
-        p = cv.beginPath()
-        p.moveTo(c.X(cx - sinal * L * 0.2), c.Y(topo))
-        p.curveTo(c.X(cx + sinal * L * 1.25), c.Y(topo + (meio - topo) * 0.45), c.X(cx + sinal * L * 1.1), c.Y(meio + (base - meio) * 0.35), c.X(cx - sinal * L * 0.55), c.Y(base - 25))
-        cv.drawPath(p, stroke=1, fill=0)
-    curva(1, 15, AZUL_PEIXE); curva(-1, 15, (0.16, 0.45, 0.80))
-    curva(1, 5, (0.55, 0.75, 0.97)); curva(-1, 5, (0.62, 0.80, 0.98))
-    cv.restoreState()
-
-def _ondas(c, forte=False):
-    """Fundo claro com ondas brancas translúcidas (azul clarinho, como no modelo)."""
-    cv, W, H = c.cv, c.W, c.H
-    _degrade(c, 0, 0, W, H, [(0.62, 0.78, 0.97), (0.90, 0.95, 1.0), (0.70, 0.83, 0.98), (0.93, 0.96, 1.0)])
-    cv.saveState(); cv.setFillAlpha(0.55); cv.setFillColorRGB(1, 1, 1)
-    for k, (a, b, d, e) in enumerate([(0.10, 0.55, 0.45, 0.30), (0.40, 0.95, 0.85, 0.70), (0.0, 0.20, 0.50, 0.10)]):
-        p = cv.beginPath(); p.moveTo(0, H * (a + 0.1 * k))
-        p.curveTo(W * 0.3, H * (b), W * 0.55, H * (d - 0.35), W, H * (e + 0.1 * k)); p.lineTo(W, H * (e + 0.1 * k) - c.h(40));
-        p.curveTo(W * 0.55, H * (d - 0.35) - c.h(30), W * 0.3, H * (b) - c.h(60), 0, H * (a + 0.1 * k) - c.h(50)); p.close()
-        cv.drawPath(p, stroke=0, fill=1)
-    cv.restoreState()
-
-def _fundo(c, lado, peixe_cx):
-    arq = os.path.join(_IMG, f"carteirinha_fundo_{lado}.png")
-    if os.path.isfile(arq):
-        c.cv.drawImage(arq, 0, 0, c.W, c.H); return
-    _ondas(c); _peixe(c, peixe_cx)
-
-def _logo(c, cx, cy, r, legenda=False):
-    """Logotipo: usa static/images/carteirinha_logo.png se existir; senão desenha um selo simples com a sigla."""
-    cv = c.cv; arq = os.path.join(_IMG, "carteirinha_logo.png")
-    if os.path.isfile(arq):
-        try:
-            from reportlab.lib.utils import ImageReader
-            ir = ImageReader(arq); iw, ih = ir.getSize(); esc = min(c.w(2 * r) / iw, c.h(2 * r) / ih)
-            cv.drawImage(ir, c.X(cx) - iw * esc / 2, c.Y(cy) - ih * esc / 2, iw * esc, ih * esc, mask="auto"); return
-        except Exception:
-            pass
-    R = c.w(r)
-    cv.saveState(); cv.setFillColorRGB(1, 1, 1); cv.setStrokeColorRGB(*AZUL_PEIXE); cv.setLineWidth(1.4)
-    cv.circle(c.X(cx), c.Y(cy), R, stroke=1, fill=1)
-    cv.setFillColorRGB(0.95, 0.75, 0.15); cv.setFont("Helvetica-Bold", R * 0.40); cv.drawCentredString(c.X(cx), c.Y(cy) + R * 0.40, "+")
-    cv.setFillColorRGB(*AZUL_ESC); cv.setFont("Helvetica-BoldOblique", R * 0.62); cv.drawCentredString(c.X(cx), c.Y(cy) - R * 0.30, "ADE")
-    cv.restoreState()
-
-def _frente(cv, mm, W, H, m, foto, cfg):
+def _frente(c, m, foto, cfg):
     from reportlab.lib.utils import ImageReader
-    c = _Ctx(cv, mm, W, H, cfg); _fundo(c, "frente", 430)
+    cv = c.cv; _fundo(c, "frente")
     # número (prefixo + identificação), canto superior esquerdo
     num = f"{cfg['prefixo_numero']} - {m['numero_identificacao']}" if cfg["prefixo_numero"] else str(m["numero_identificacao"])
-    _texto(c, 42, 43, num, "Helvetica-Bold", 11.5, 125, AZUL_ESC)
+    _texto(c, 0.712, 0.82, num, "numero", 9.5, NAVY, larg_max=2.4)
     # logotipo e nome da igreja
-    _logo(c, 226, 50, 42)
-    for (ln, py, tam) in zip(cfg["igreja_linhas"], (36, 56, 77), (8.6, 8.6, 10.4)):
-        _texto(c, 277, py, ln, "Helvetica-Bold", tam, 200, AZUL_ESC)
-    _texto(c, 345, 108, cfg["titulo"], "Helvetica-Bold", 11, 215, AZUL_ESC, centro=True)
-    # foto 3:4 com moldura branca
-    fx, fy, fw, fh = 32, 64, 130, 176
+    _imagem(c, "carteirinha_logo_frente.png", 3.185, 0.342, 1.512, 1.257)
+    for ln, base, tam in zip(cfg["igreja_linhas"], (0.758, 1.004, 1.41), (8, 8, 11)):
+        _texto(c, 4.884, base, ln, "igreja", tam, NAVY, larg_max=3.95)
+    _texto(c, 5.997, 1.93, cfg["titulo"], "titulo", 10.5, NAVY, "c", larg_max=5.4)
+    # foto 4:5 com moldura arredondada azul-marinho
+    fx, fy, fw, fh, r = 0.543, 1.283, 2.342, 2.93, 0.108
     if foto:
-        cv.drawImage(ImageReader(io.BytesIO(foto)), c.X(fx), c.Y(fy + fh), c.w(fw), c.h(fh))
+        cv.saveState(); p = cv.beginPath(); p.roundRect(c.X(fx), c.Y(fy + fh), c.w(fw), c.h(fh), c.w(r)); cv.clipPath(p, stroke=0, fill=0)
+        cv.drawImage(ImageReader(io.BytesIO(foto)), c.X(fx), c.Y(fy + fh), c.w(fw), c.h(fh)); cv.restoreState()
     else:
-        cv.setFillColorRGB(0.93, 0.95, 0.99); cv.rect(c.X(fx), c.Y(fy + fh), c.w(fw), c.h(fh), stroke=0, fill=1)
-        cv.setFillColorRGB(0.5, 0.56, 0.7); cv.setFont("Helvetica-Bold", 7); cv.drawCentredString(c.X(fx + fw / 2), c.Y(fy + fh / 2), "FOTO")
-    cv.setStrokeColorRGB(1, 1, 1); cv.setLineWidth(1.6); cv.rect(c.X(fx), c.Y(fy + fh), c.w(fw), c.h(fh), stroke=1, fill=0)
-    cv.setStrokeColorRGB(0.35, 0.40, 0.55); cv.setLineWidth(0.5); cv.rect(c.X(fx) - 1.1, c.Y(fy + fh) - 1.1, c.w(fw) + 2.2, c.h(fh) + 2.2, stroke=1, fill=0)
+        cv.saveState(); cv.setFillColorRGB(1, 1, 1); cv.roundRect(c.X(fx), c.Y(fy + fh), c.w(fw), c.h(fh), c.w(r), stroke=0, fill=1); cv.restoreState()
+        _texto(c, fx + fw / 2, fy + fh / 2 + 0.14, "FOTO", "foto", 11.5, (0, 0, 0), "c")
+    cv.saveState(); cv.setStrokeColorRGB(*NAVY); cv.setLineWidth(c.w(0.047))
+    cv.roundRect(c.X(fx), c.Y(fy + fh), c.w(fw), c.h(fh), c.w(r), stroke=1, fill=0); cv.restoreState()
     # cargo
-    _texto(c, 36, 253, "Cargo Eclesiástico:", "Times-Roman", 6.6, 130)
-    _caixa(c, 30, 258, 135, 24, 9)
-    _texto(c, 97, 275, m.get("cargo") or "Membro", "Helvetica-Bold", 8.6, 120, (0.1, 0.1, 0.1), centro=True)
-    # nome e filiação
-    _texto(c, 207, 125, "Nome:", "Times-Roman", 7, 60)
-    _caixa(c, 197, 130, 278, 27, 9)
-    _texto(c, 214, 149, m["nome"], "Times-BoldItalic", 8.8, 250, (0.1, 0.1, 0.1))
-    _texto(c, 207, 171, "Filiação:", "Times-Roman", 7, 60)
-    _caixa(c, 197, 176, 278, 40, 9)
-    pais = [x for x in (m.get("nome_pai"), m.get("nome_mae")) if x and str(x).strip()] or ["–"]
-    for ln, py in zip(pais[:2], (192, 209) if len(pais) > 1 else (200,)):
-        _texto(c, 207, py, str(ln).strip(), "Times-BoldItalic", 8, 262, (0.1, 0.1, 0.1))
+    _texto(c, 0.618, 4.41, "Cargo Eclesiástico:", "rotulo", 5, PRETO, esc=1.15)
+    _caixa(c, 0.508, 4.535, 2.419, 0.374, 0.054)
+    _texto(c, 1.718, 4.75, m.get("cargo") or "Membro", "cargo", 7.5, PRETO, "c", esc=1.15, larg_max=2.25)
+    # nome
+    _texto(c, 3.707, 2.26, "Nome:", "rotulo", 5.5, PRETO, esc=1.15)
+    _caixa(c, 3.485, 2.374, 5.001, 0.463, 0.067)
+    _texto(c, 3.784, 2.665, m["nome"], "dado", 7.5, PRETO, esc=1.12, larg_max=4.58)
+    # filiação (pai e mãe, uma linha cada, como na arte)
+    _texto(c, 3.649, 3.075, "Filiação:", "rotulo", 5, PRETO, esc=1.15)
+    _caixa(c, 3.513, 3.157, 4.951, 0.662, 0.096)
+    pais = [str(x).strip() for x in (m.get("nome_pai"), m.get("nome_mae")) if x and str(x).strip()] or ["–"]
+    for ln, base in zip(pais[:2], (3.375, 3.64) if len(pais) > 1 else (3.55,)):
+        _texto(c, 3.697, base, ln, "dado", 7, PRETO, esc=1.12, larg_max=4.64)
     # datas
-    for rot, val, py in (("Data de Nascimento:", _data(m.get("data_nascimento")), 227), ("Data de Batismo:", _data(m.get("data_batismo")), 254)):
-        _texto(c, 198, py + 17, rot, "Times-Roman", 7.2, 118)
-        _caixa(c, 318, py, 156, 24, 8)
-        _texto(c, 396, py + 17, val, "Times-BoldItalic", 8.6, 140, (0.1, 0.1, 0.1), centro=True)
-    # faixa inferior: emissão e endereço
-    fy0 = c.Y(_REF_H)
-    _degrade(c, 0, 0, W, c.h(_REF_H - 293), [(0.03, 0.15, 0.50), (0.05, 0.25, 0.70), (0.03, 0.15, 0.50)])
+    for rot, val, by, bx, bw, base in (("Data de Nascimento:", _data(m.get("data_nascimento")), 4.001, 5.71, 2.746, 4.255),
+                                       ("Data de Batismo:", _data(m.get("data_batismo")), 4.472, 5.70, 2.755, 4.725)):
+        _texto(c, 3.53, base, rot, "rotulo", 6, PRETO, esc=1.15, larg_max=2.1)
+        _caixa(c, bx, by, bw, 0.374, 0.054)
+        _texto(c, bx + bw / 2, base, val, "dado", 7.5, PRETO, "c", esc=1.2, larg_max=bw - 0.2)
+    # faixa inferior (já está no fundo): emissão e endereço
     emi = cfg["emissao"] or _hoje()
     emi = emi.strftime("%d-%m-%Y") if isinstance(emi, (date, datetime)) else str(emi)
-    _texto(c, 22, 324, emi, "Helvetica", 6.2, 75, (0.60, 0.78, 1.0))
-    _texto(c, 22, 340, "EMISSÃO", "Helvetica-Bold", 7.2, 75, (0.60, 0.78, 1.0))
-    for ln, py in zip(cfg["endereco"], (318, 334)):
-        _texto(c, 275, py, ln, "Helvetica-BoldOblique", 7.2, 330, (1, 1, 1), centro=True)
+    _texto(c, 0.925, 5.62, emi, "arial", 5, AZUL_EMISSAO, "c", esc=1.12, larg_max=1.6)
+    _texto(c, 0.925, 5.875, "EMISSÃO", "arial", 6, AZUL_EMISSAO, "c", esc=1.12, larg_max=1.6)
+    for ln, base in zip(cfg["endereco"], (5.51, 5.70)):
+        _texto(c, 4.861, base, ln, "arial", 5, BRANCO, "c", esc=1.55, larg_max=6.3)
 
-def _verso(cv, mm, W, H, m, cfg):
-    from reportlab.lib.utils import simpleSplit
-    c = _Ctx(cv, mm, W, H, cfg); _fundo(c, "verso", 110)
-    _degrade(c, 0, c.Y(46), W, c.h(46), [(0.05, 0.28, 0.72), (0.10, 0.42, 0.85), (0.05, 0.28, 0.72)])
-    _texto(c, 251, 29, cfg["igreja_verso"], "Helvetica-Bold", 10, 470, (1, 1, 1), centro=True)
+def _verso(c, cfg):
+    _fundo(c, "verso")
+    _texto(c, 4.53, 0.77, cfg["igreja_verso"], "cabecalho", 9, BRANCO, "c", larg_max=8.6)
     # avisos
-    _caixa(c, 38, 93, 330, 125, 14, 1.0, (0.1, 0.1, 0.1))
-    tam, y = 6.8, 122
-    for aviso in cfg["avisos_verso"]:
-        for ln in simpleSplit(aviso, "Helvetica-Oblique", tam, c.w(305)):
-            cv.setFillColorRGB(0.1, 0.1, 0.1); cv.setFont("Helvetica-Oblique", tam); cv.drawString(c.X(52), c.Y(y), ln); y += 21
-    _logo(c, 428, 148, 54)
+    _caixa(c, 0.696, 1.759, 5.862, 2.155, 0.233, BORDA_VERSO)
+    for ln, base in zip(cfg["avisos_verso"][:4], (2.21, 2.63, 3.04, 3.45)):
+        _texto(c, 0.879, base, ln, "condensada", 9, PRETO, esc=0.85, larg_max=5.55)
+    _imagem(c, "carteirinha_logo_verso.png", 6.626, 1.813, 2.204, 2.05)
     # versículo
-    _caixa(c, 41, 247, 425, 44, 12, 0.8, (0.35, 0.40, 0.55))
-    ls = simpleSplit(cfg["versiculo"], "Helvetica-Oblique", 4.6, c.w(405)); y = 263 if len(ls) > 2 else 270
-    for ln in ls[:3]:
-        cv.setFillColorRGB(0.1, 0.1, 0.1); cv.setFont("Helvetica-Oblique", 4.6); cv.drawCentredString(c.X(253), c.Y(y), ln); y += 12
+    _caixa(c, 0.707, 4.374, 7.634, 0.742, 0.178, BORDA_VERSO)
+    vers = cfg["versiculo"]; vers = (vers,) if isinstance(vers, str) else tuple(vers)
+    for ln, base in zip(vers[:2], (4.605, 4.87) if len(vers) > 1 else (4.79,)):
+        _texto(c, 4.524, base, ln, "condensada", 6, PRETO, "c", esc=0.96, larg_max=7.4)
     # assinatura
-    for ln, py in zip(cfg["pastor"], (317, 334)):
-        _texto(c, 251, py, ln, "Helvetica-Bold", 8.6, 300, (0.1, 0.1, 0.1), centro=True)
+    for ln, base in zip(cfg["pastor"], (5.49, 5.79)):
+        _texto(c, 4.5, base, ln, "pastor", 7, (0, 0, 0), "c", esc=1.05, larg_max=6.0)
 
-def montar_pdf(itens, obter_foto=lambda mid: None, titulo="Carteirinhas", cfg=None, comprimir=True):
+def montar_pdf(itens, obter_foto=lambda mid: None, titulo="Carteirinhas", cfg=None, comprimir=True, registro=None):
     """itens: lista de dicts (id, nome, numero_identificacao, cargo, nome_pai, nome_mae, data_nascimento, data_batismo).
     Retorna (bytes_do_pdf, total_de_paginas). Ordem: frente e verso de cada pessoa, uma depois da outra (impressão frente e verso).
+    registro: lista opcional que recebe, em ordem, cada texto escrito (usada pelos testes, pois as fontes ficam embutidas no PDF).
     comprimir=False só para testes."""
     from reportlab.pdfgen import canvas
     from reportlab.lib.units import mm
@@ -228,8 +239,9 @@ def montar_pdf(itens, obter_foto=lambda mid: None, titulo="Carteirinhas", cfg=No
     W, H = cfg["largura_mm"] * mm, cfg["altura_mm"] * mm
     buf = io.BytesIO(); cv = canvas.Canvas(buf, pagesize=(W, H), pageCompression=1 if comprimir else 0)
     cv.setTitle(titulo); cv.setAuthor("Secretaria Geral"); cv.setCreator("Secretaria Geral")
+    c = _Ctx(cv, W, H, registro)
     for m in itens:
-        _frente(cv, mm, W, H, m, obter_foto(m["id"]), cfg); cv.showPage()
-        _verso(cv, mm, W, H, m, cfg); cv.showPage()
+        _frente(c, m, obter_foto(m["id"]), cfg); cv.showPage()
+        _verso(c, cfg); cv.showPage()
     cv.save()
     return buf.getvalue(), 2 * len(itens)
