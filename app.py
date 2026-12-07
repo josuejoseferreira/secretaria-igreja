@@ -951,7 +951,7 @@ def cart_gerar():
         return jsonify(erro="A biblioteca de PDF (reportlab) não está instalada no servidor. Rode: pip install -r requirements.txt"), 503
     with conn() as c:
         c.execute("SELECT pg_advisory_xact_lock(%s)", (CART_LOCK,))
-        rows = c.execute("SELECT m.id,m.nome,m.numero_identificacao,m.status,m.status_membresia,m.excluido_em,cg.nome congregacao," + CART_CARGO + " cargo," + CART_TEM + " tem "
+        rows = c.execute("SELECT m.id,m.nome,m.numero_identificacao,m.status,m.status_membresia,m.excluido_em,m.nome_pai,m.nome_mae,m.data_nascimento,m.data_batismo,cg.nome congregacao," + CART_CARGO + " cargo," + CART_TEM + " tem "
                          "FROM membros m LEFT JOIN congregacoes cg ON cg.id=m.congregacao_id WHERE m.id = ANY(%s) ORDER BY m.nome_busca,m.id", (ids,)).fetchall()
         achados = {r["id"] for r in rows}; problemas = []
         if len(achados) != len(ids): problemas.append("há cadastro(s) selecionado(s) que não existem mais")
