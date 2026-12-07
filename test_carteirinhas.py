@@ -78,19 +78,19 @@ t("'selecionar todos sem cartão': devolve só quem tem número e avisa quantos 
 # ---------- 10. geração individual
 s, j = call(adm, "/api/carteirinhas/gerar", {"ids": [joao]}); a1 = j.get("arquivo", {})
 ano = db("SELECT to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY')")[0][0]
-t("10. geração individual: 201, 1 membro, 2 páginas (frente e verso), tipo emissao", s == 201 and a1.get("quantidade") == 1 and a1.get("paginas") == 2 and a1.get("tipo") == "emissao")
+t("10. geração individual: 201, 1 membro, 1 folha, tipo emissao", s == 201 and a1.get("quantidade") == 1 and a1.get("paginas") == 1 and a1.get("tipo") == "emissao")
 t("10. nome do arquivo no padrão Carteirinhas_AAAA_001.pdf", a1.get("nome_arquivo") == f"Carteirinhas_{ano}_001.pdf")
 r = adm.get(f"/api/carteirinhas/arquivos/{a1['id']}/pdf")
-t("10. o arquivo baixa como PDF de 2 páginas, como anexo", r.status_code == 200 and r.mimetype == "application/pdf" and r.data[:5] == b"%PDF-" and paginas(r.data) == 2 and "attachment" in r.headers["Content-Disposition"] and a1["nome_arquivo"] in r.headers["Content-Disposition"])
+t("10. o arquivo baixa como PDF de 1 folha, como anexo", r.status_code == 200 and r.mimetype == "application/pdf" and r.data[:5] == b"%PDF-" and paginas(r.data) == 1 and "attachment" in r.headers["Content-Disposition"] and a1["nome_arquivo"] in r.headers["Content-Disposition"])
 t("10. o membro passa a constar como 'Com cartão' e os indicadores mudam", call(adm, "/api/carteirinhas/resumo")[1] == dict(ativos=ATIVOS, com=1, sem=ATIVOS - 1) and [x["tem_cartao"] for x in call(adm, "/api/carteirinhas?nome=0121")[1]] == [True])
 em = db("SELECT membro_id,tipo,numero_identificacao FROM carteirinha_emissoes WHERE arquivo_id=%s", (a1["id"],))
 t("10. a emissão guarda o membro, o tipo e o número impresso", em == [(joao, "emissao", "0121")])
 
 # ---------- 11. geração em lote
 s, j = call(adm, "/api/carteirinhas/gerar", {"ids": [maria, paulo, ana]}); a2 = j.get("arquivo", {})
-t("11. lote de 3 membros: um único arquivo, 6 páginas, nome sequencial 002", s == 201 and a2.get("quantidade") == 3 and a2.get("paginas") == 6 and a2.get("nome_arquivo") == f"Carteirinhas_{ano}_002.pdf")
+t("11. lote de 3 membros: um único arquivo, 1 folha, nome sequencial 002", s == 201 and a2.get("quantidade") == 3 and a2.get("paginas") == 1 and a2.get("nome_arquivo") == f"Carteirinhas_{ano}_002.pdf")
 pdf2 = adm.get(f"/api/carteirinhas/arquivos/{a2['id']}/pdf").data
-t("11. o PDF baixado tem 6 páginas", paginas(pdf2) == 6)
+t("11. o PDF baixado tem 1 folha", paginas(pdf2) == 1)
 t("11. os 3 membros do lote constam nas emissões do arquivo", sorted(r[0] for r in db("SELECT membro_id FROM carteirinha_emissoes WHERE arquivo_id=%s", (a2["id"],))) == sorted([maria, paulo, ana]))
 t("11. ids repetidos na seleção contam uma vez só", call(adm, "/api/carteirinhas/gerar", {"ids": [rita, rita, rita]})[1]["arquivo"]["quantidade"] == 1)
 t("11. indicadores depois do lote (5 com cartão)", call(adm, "/api/carteirinhas/resumo")[1] == dict(ativos=ATIVOS, com=5, sem=1))

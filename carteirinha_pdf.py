@@ -1,4 +1,4 @@
-"""Gerador do PDF de carteirinhas: UM arquivo, com FRENTE e VERSO de cada membro em páginas consecutivas.
+"""Gerador do PDF de carteirinhas: UM arquivo em folhas A4, até 4 membros por folha (frente | verso lado a lado, para dobrar).
 
 MODELO "CARTÃO DE MEMBRO" (Igreja Evangélica Assembleia de Deus em Expansão), reproduzido da arte oficial do cliente
 (arquivo CorelDRAW "Cartão - 0120"): mesmas medidas (90 x 61,3 mm), mesmo fundo (ondas azuis, faixa e peixe), mesmos logotipos e
@@ -23,7 +23,7 @@ import io, os
 from datetime import date, datetime
 
 MODELO = dict(
-    largura_mm=90.0, altura_mm=61.3,     # medidas da arte original; cada página = um lado do cartão
+    largura_mm=90.0, altura_mm=61.3,     # medidas da arte original (cada lado do cartão)
     prefixo_numero="ADE",                # aparece como "ADE - 0120" (o número gravado no cadastro continua só "0120")
     igreja_linhas=("IGREJA EVANGÉLICA", "ASSEMBLEIA DE DEUS", "EM EXPANSÃO"),
     titulo="CARTÃO DE MEMBRO",
@@ -228,20 +228,48 @@ def _verso(c, cfg):
     for ln, base in zip(cfg["pastor"], (5.49, 5.79)):
         _texto(c, 4.5, base, ln, "pastor", 7, (0, 0, 0), "c", esc=1.05, larg_max=6.0)
 
+# folha de impressão: A4 em pé; cada membro é uma tira FRENTE | VERSO (180 x 61,3 mm) que se dobra ao meio
+POR_FOLHA = 4                                   # máximo que cabe na A4 sem reduzir o cartão
+TOPO_MM, ESPACO_MM = 16.0, 5.0                  # margem superior e espaço entre as tiras (para o corte)
+
+def _marcas(cv, x, y, W, H, mm):
+    """Contorno fino para o corte e marcas da dobra (fora do cartão, não aparecem na carteirinha pronta)."""
+    cv.saveState(); cv.setLineWidth(0.25); cv.setStrokeColorRGB(0.6, 0.6, 0.6)
+    cv.rect(x, y, 2 * W, H, stroke=1, fill=0)
+    for px in (x, x + 2 * W):                   # corte vertical
+        cv.line(px, y + H + 0.5 * mm, px, y + H + 2 * mm); cv.line(px, y - 0.5 * mm, px, y - 2 * mm)
+    for py in (y, y + H):                       # corte horizontal
+        cv.line(x - 6 * mm, py, x - 1 * mm, py); cv.line(x + 2 * W + 1 * mm, py, x + 2 * W + 6 * mm, py)
+    cv.setDash(2, 2)                            # dobra, no meio
+    cv.line(x + W, y + H + 0.5 * mm, x + W, y + H + 2 * mm); cv.line(x + W, y - 0.5 * mm, x + W, y - 2 * mm)
+    cv.restoreState()
+
 def montar_pdf(itens, obter_foto=lambda mid: None, titulo="Carteirinhas", cfg=None, comprimir=True, registro=None):
     """itens: lista de dicts (id, nome, numero_identificacao, cargo, nome_pai, nome_mae, data_nascimento, data_batismo).
-    Retorna (bytes_do_pdf, total_de_paginas). Ordem: frente e verso de cada pessoa, uma depois da outra (impressão frente e verso).
+    Retorna (bytes_do_pdf, total_de_folhas). Folha A4 com até 4 membros; frente à esquerda e verso à direita, encostados,
+    no tamanho real: imprimir em um lado só, cortar, dobrar ao meio e plastificar.
     registro: lista opcional que recebe, em ordem, cada texto escrito (usada pelos testes, pois as fontes ficam embutidas no PDF).
     comprimir=False só para testes."""
     from reportlab.pdfgen import canvas
     from reportlab.lib.units import mm
+    from reportlab.lib.pagesizes import A4
     cfg = {**MODELO, **(cfg or {})}
     W, H = cfg["largura_mm"] * mm, cfg["altura_mm"] * mm
-    buf = io.BytesIO(); cv = canvas.Canvas(buf, pagesize=(W, H), pageCompression=1 if comprimir else 0)
+    buf = io.BytesIO(); cv = canvas.Canvas(buf, pagesize=A4, pageCompression=1 if comprimir else 0)
     cv.setTitle(titulo); cv.setAuthor("Secretaria Geral"); cv.setCreator("Secretaria Geral")
+    cv.setViewerPreference("PrintScaling", "None")     # pede ao leitor para imprimir em tamanho real
     c = _Ctx(cv, W, H, registro)
-    for m in itens:
-        _frente(c, m, obter_foto(m["id"]), cfg); cv.showPage()
-        _verso(c, cfg); cv.showPage()
+    x = (A4[0] - 2 * W) / 2
+    folhas = 0
+    for i, m in enumerate(itens):
+        pos = i % POR_FOLHA
+        y = A4[1] - TOPO_MM * mm - H - pos * (H + ESPACO_MM * mm)
+        for dx, desenhar in ((0, lambda: _frente(c, m, obter_foto(m["id"]), cfg)), (W, lambda: _verso(c, cfg))):
+            cv.saveState(); cv.translate(x + dx, y)
+            p = cv.beginPath(); p.rect(0, 0, W, H); cv.clipPath(p, stroke=0, fill=0)
+            desenhar(); cv.restoreState()
+        _marcas(cv, x, y, W, H, mm)
+        if pos == POR_FOLHA - 1 or i == len(itens) - 1:
+            cv.showPage(); folhas += 1
     cv.save()
-    return buf.getvalue(), 2 * len(itens)
+    return buf.getvalue(), folhas

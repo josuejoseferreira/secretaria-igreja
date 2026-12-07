@@ -665,7 +665,7 @@ $('#ctsem').onclick=async()=>{const r=await api('/api/carteirinhas/ids?'+ctQ({si
 $('#ctger').onclick=()=>{const ids=[...CT.sel];if(!ids.length)return;const seg=ids.filter(i=>CT.cartoes.has(i)).length;
  const go=async()=>{$('#ctger').disabled=true;const r=await api('/api/carteirinhas/gerar',{m:'POST',b:{ids}});
   if(!r.ok){cartSel();toast(r.j.erro||'Não foi possível gerar as carteirinhas','err');return}
-  const a=r.j.arquivo;CT.sel.clear();$('#ctokn').textContent=a.nome_arquivo;$('#ctoki').textContent=`${nf(a.quantidade)} ${a.quantidade==1?'membro':'membros'} • ${nf(a.paginas)} páginas • Frente e verso`;CT.ultimo=a.id;$('#ctok').hidden=false;
+  const a=r.j.arquivo;CT.sel.clear();$('#ctokn').textContent=a.nome_arquivo;$('#ctoki').textContent=`${nf(a.quantidade)} ${a.quantidade==1?'membro':'membros'} • ${nf(a.paginas)} ${a.paginas==1?'folha':'folhas'} A4 • Imprimir em tamanho real`;CT.ultimo=a.id;$('#ctok').hidden=false;
   toast('Arquivo criado com sucesso');cartKpi();cartLista();cartHist();$('#ctok').scrollIntoView({block:'nearest'})};
  seg?ask('Emitir segunda via',`${seg==1?'1 membro selecionado já possui':nf(seg)+' membros selecionados já possuem'} carteirinha. Para ${seg==1?'ele':'eles'} será emitida <b>segunda via</b>. Deseja continuar?`,'Sim, gerar',go,false):go()};
 $('#ctokh').onclick=()=>$('#cth').scrollIntoView({behavior:'smooth',block:'start'});

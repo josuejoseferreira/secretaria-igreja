@@ -19,15 +19,15 @@ def textos(pdf): return _TEXTOS[id(pdf)][1]
 itens = [membro(1, "João da Silva", "0121"), membro(2, "Paulo Santos", "A-12/B", "Pastor", "Norte"), membro(3, "Ana Ferreira", "0124", "Presbítero", None)]
 pdf, n = C.montar_pdf(itens, titulo="Carteirinhas_2026_001", comprimir=False)
 t("é um PDF válido", pdf[:5] == b"%PDF-" and pdf.rstrip().endswith(b"%%EOF"))
-t("um único arquivo: frente e verso de cada pessoa = 2 páginas por membro (3 membros = 6 páginas)", n == 6 and paginas(pdf) == 6)
-t("tamanho da página = medidas da arte original, 90 x 61,3 mm", re.search(rb"/MediaBox \[ 0 0 255\.1\d* 173\.7\d* \]", pdf) is not None)
+t("um único arquivo: 3 membros cabem em 1 folha", n == 1 and paginas(pdf) == 1)
+t("folha A4", re.search(rb"/MediaBox \[ 0 0 595\.\d+ 841\.\d+ \]", pdf) is not None)
 t("título do documento é o nome do arquivo", b"Carteirinhas_2026_001" in pdf)
 tx = textos(pdf)
 t("cada frente traz o número oficial com o prefixo do modelo (ADE - 0121; zeros preservados)", all(v in tx for v in ("ADE - 0121", "ADE - A-12/B", "ADE - 0124")))
 t("cada frente traz o nome e o cargo do membro certo", all(v in tx for v in ("João da Silva", "Paulo Santos", "Ana Ferreira", "Pastor", "Presbítero")))
 t("frente no modelo: título, rótulos e endereço da igreja", all(v in tx for v in ("CARTÃO DE MEMBRO", "Nome:", "Filiação:", "Cargo Eclesiástico:", "Data de Nascimento:", "Data de Batismo:", "EMISSÃO", "AV. SENADOR DOUTEL DE ANDRADE, 522", "EXPANSÃO B - PAPUCAIA")))
 i1, v1, i2 = tx.index("João da Silva"), tx.index("Pr. Antônio Parrini"), tx.index("Paulo Santos")
-t("ordem das páginas: frente do 1º, verso do 1º, frente do 2º... (impressão frente e verso)", i1 < v1 < i2)
+t("ordem: frente e verso do 1º, depois do 2º...", i1 < v1 < i2)
 t("o verso (um por membro) traz avisos, versículo e assinatura do pastor", sum("Pr. Presidente" == x for x in tx) == 3 and sum(x.startswith("-Este cartão é pessoal") for x in tx) == 3 and any("1Pe 2:9" in x for x in tx))
 cheio = membro(7, "Uellington Pimentel de Oliveira", "0120", "Evangelista", nome_pai="Hélio de Oliveira", nome_mae="Gilza Pimentel de Oliveira", data_nascimento=datetime.date(1975, 11, 1), data_batismo="1990-10-14")
 tc = textos(C.montar_pdf([cheio], cfg=dict(emissao=datetime.date(2025, 1, 21)), comprimir=False)[0])
@@ -36,6 +36,8 @@ t("sem pais/datas cadastrados não quebra e mostra '–'", "–" in textos(C.mon
 t("sem QR Code (só entra se fizer parte do modelo aprovado)", not any("QR" in x for x in tx))
 t("membro sem congregação não quebra a geração e mostra '–'", "–" in tx)
 pdf2, n2 = C.montar_pdf([], titulo="x"); t("lote vazio gera PDF sem páginas de membro (a rota nunca chama com lote vazio)", n2 == 0)
+
+t("4 membros = 1 folha; 5 = 2; 9 = 3", [C.montar_pdf([membro(i, "N", str(i)) for i in range(q)])[1] for q in (4, 5, 9)] == [1, 2, 3])
 
 # foto: a do cadastro entra reduzida em 4:5 (proporção da moldura da arte); ilegível cai para a moldura "FOTO"
 from PIL import Image
@@ -50,7 +52,7 @@ t("com foto o PDF inclui a foto; sem foto desenha 'FOTO'", com_foto.count(b"/Sub
 longo = membro(9, "Fulano " * 20, "X" * 20, "Evangelista", "Congregação " * 12, nome_pai="Pai " * 40, nome_mae="Mãe " * 40)
 pdf3, n3 = C.montar_pdf([longo], comprimir=False)
 t3 = textos(pdf3)
-t("nome, número, pais e congregação muito longos não quebram a geração (2 páginas)", n3 == 2)
+t("nome, número, pais e congregação muito longos não quebram a geração (1 folha)", n3 == 1)
 t("nome longo (>2 linhas) é abreviado com reticências, nunca cortado em silêncio", any(x.endswith("…") and x.startswith("Fulano") for x in t3))
 t("filiação longa é abreviada com reticências", any(x.startswith("Pai") and x.endswith("…") for x in t3))
 ac = textos(C.montar_pdf([membro(1, "Conceição Ávila Ôlive", "1", "Diácono", "Congregação Sul")], comprimir=False)[0])

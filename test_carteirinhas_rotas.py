@@ -57,15 +57,15 @@ b.emissoes.append(dict(arquivo_id=0, membro_id=2, tipo="emissao", numero_identif
 
 s, j = chamar(A.cart_gerar, b, json={"ids": [1]})
 a = j["arquivo"]
-t("individual: 201, 1 membro, 2 páginas, emissao, nome 001", s == 201 and (a["quantidade"], a["paginas"], a["tipo"], a["nome_arquivo"]) == (1, 2, "emissao", "Carteirinhas_2026_001.pdf"))
+t("individual: 201, 1 membro, 1 folha, emissao, nome 001", s == 201 and (a["quantidade"], a["paginas"], a["tipo"], a["nome_arquivo"]) == (1, 1, "emissao", "Carteirinhas_2026_001.pdf"))
 pdf = b.arquivos[0]["pdf"]
-t("o PDF gravado tem 2 páginas e o tamanho registrado confere", paginas(pdf) == 2 and b.arquivos[0]["tamanho"] == len(pdf) and pdf[:5] == b"%PDF-")
+t("o PDF gravado tem 1 folha e o tamanho registrado confere", paginas(pdf) == 1 and b.arquivos[0]["tamanho"] == len(pdf) and pdf[:5] == b"%PDF-")
 t("grava a emissão com o número impresso e o responsável no arquivo", b.emissoes[-1] == dict(arquivo_id=1, membro_id=1, tipo="emissao", numero_identificacao="0121") and b.arquivos[0]["usuario_nome"] == "Administrador" and b.arquivos[0]["usuario_id"] == 1)
 t("auditoria: carteirinhas_geradas com arquivo, quantidade, tipo e membros", b.audit and b.audit[-1][4] == "carteirinhas_geradas" and b.audit[-1][7] is None and b.audit[-1][8].obj["membros"] == [1] and b.audit[-1][8].obj["arquivo"] == "Carteirinhas_2026_001.pdf")
 t("usa o bloqueio (gerações simultâneas não repetem nome) e confirma a transação", b.locks == 1 and b.commits == 1)
 
 s, j = chamar(A.cart_gerar, b, json={"ids": [3, 1, 3, 1]})
-t("lote: ids repetidos contam uma vez; nome sequencial 002; 4 páginas", s == 201 and j["arquivo"]["quantidade"] == 2 and j["arquivo"]["nome_arquivo"].endswith("_002.pdf") and paginas(b.arquivos[1]["pdf"]) == 4)
+t("lote: ids repetidos contam uma vez; nome sequencial 002; 1 folha", s == 201 and j["arquivo"]["quantidade"] == 2 and j["arquivo"]["nome_arquivo"].endswith("_002.pdf") and paginas(b.arquivos[1]["pdf"]) == 1)
 t("lote com Paulo (1ª emissão) e João (já tinha cartão) é 'mista', cada um com o seu tipo", j["arquivo"]["tipo"] == "mista" and {e["membro_id"]: e["tipo"] for e in b.emissoes if e["arquivo_id"] == 2} == {3: "emissao", 1: "segunda_via"})
 s, j = chamar(A.cart_gerar, b, json={"ids": [1, 2, 3]})
 t("lote só com quem já tem cartão é 'segunda_via'", s == 201 and j["arquivo"]["tipo"] == "segunda_via" and {e["tipo"] for e in b.emissoes if e["arquivo_id"] == j["arquivo"]["id"]} == {"segunda_via"})
