@@ -1451,7 +1451,12 @@ def editar_usuario(id):
     try:
         with conn() as c:
             c.execute("SELECT id FROM usuarios WHERE perfil='admin' AND ativo FOR UPDATE")  # serializa mudanças de administradores
-            if not c.execute("SELECT 1 FROM usuarios WHERE id=%s AND perfil <> 'membro'", (id,)).fetchone(): return jsonify(erro="Usuário não encontrado."), 404
+            alvo = c.execute("SELECT login FROM usuarios WHERE id=%s AND perfil <> 'membro'", (id,)).fetchone()
+            if not alvo: return jsonify(erro="Usuário não encontrado."), 404
+            if alvo["login"].lower() == LOGIN.lower() and id != session["uid"]:   # conta de suporte técnico (ADMIN_LOGIN): só o titular altera
+                audit(c, "alteracao_conta_tecnica_negada", "usuarios", id, resultado="negado")
+                msg = "Esta é a conta de suporte técnico do sistema. Somente o próprio titular pode alterá-la."
+                return jsonify(erro=msg, erros=[dict(msg=msg)]), 403
             v, erros = validar_usuario(d, c, False)
             if id == session["uid"] and (v.get("perfil") != "admin" or not v["ativo"]):
                 erros.append("Você não pode alterar o seu próprio perfil nem desativar a sua própria conta.")
