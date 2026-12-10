@@ -384,7 +384,8 @@ def destravar():
                 msg = "Senha incorreta."
     elif not session.get("travada"):
         session["travada"] = True; audit(None, "sessao_travada", "usuarios", session["uid"], motivo="Bloqueio manual/inatividade no navegador")
-    return render_template("login.html", csrf=csrf(), msg=msg, travada=True, nome=session.get("nome", ""), acao="/destravar"), (429 if msg == MSG_LOGIN else 200)
+    with conn() as c: conta = c.execute("SELECT login FROM usuarios WHERE id=%s", (session["uid"],)).fetchone()   # identifica a conta para o gerenciador de senhas
+    return render_template("login.html", csrf=csrf(), msg=msg, travada=True, login_usuario=conta["login"] if conta else "", nome=session.get("nome", ""), acao="/destravar"), (429 if msg == MSG_LOGIN else 200)
 
 @app.route("/")
 def index():

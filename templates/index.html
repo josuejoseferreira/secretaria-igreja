@@ -79,8 +79,7 @@
     <a href="#" data-v="an"><svg class="ic" aria-hidden="true"><use href="#i-gift"/></svg>Aniversariantes</a>
     <a href="#" data-v="ag"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Agenda</a>
     <a href="#" data-v="rl"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Relatórios</a>
-{% if admin %}    <a href="#" data-v="cg"><svg class="ic" aria-hidden="true"><use href="#i-church"/></svg>Congregações</a>
-    <a href="#" data-v="us"><svg class="ic" aria-hidden="true"><use href="#i-user-plus"/></svg>Usuários</a>
+{% if admin %}
     <a href="#" data-v="lg"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>LGPD</a>
     <a href="#" data-v="fp"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Fichas do Portal</a>
     <a href="#" data-v="au"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Auditoria</a>
@@ -100,6 +99,7 @@
 </header>
 <div class="wrap">
 <nav class="bc" id="bc" aria-label="Você está em"></nav>
+{% if admin %}<div class="tabs-h" id="cftop" role="tablist" aria-label="Configuração" hidden><button type="button" class="tab" role="tab" data-v="cf" aria-controls="cf" aria-selected="false"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Geral</button><button type="button" class="tab" role="tab" data-v="us" aria-controls="us" aria-selected="false"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Usuários</button><button type="button" class="tab" role="tab" data-v="cg" aria-controls="cg" aria-selected="false"><svg class="ic" aria-hidden="true"><use href="#i-church"/></svg>Congregações</button></div>{% endif %}
 
 <section id="home" aria-labelledby="h-home">
   <div class="ph-page"><div class="ph-t"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-home"/></svg></span><div><h1 id="h-home">Início</h1><p class="s">Visão geral da Secretaria Geral</p></div></div></div>
@@ -460,9 +460,11 @@ mbtn.onclick=()=>{if(innerWidth>900){APP.classList.toggle('nav-off');sync()}else
 $('#bell').onclick=()=>toast('Você não tem notificações no momento.');$('#meb').onclick=()=>show('pf');$('.userbox .who').style.cursor='pointer';$('.userbox .who').onclick=()=>show('pf');sync();
 window.addEventListener('resize',()=>{if(innerWidth>900&&side.classList.contains('on'))menu(false);sync()});
 const NOMES={home:'Início',oc:'Ocorrências',mb:'Membros',cart:'Carteirinhas',an:'Aniversariantes',ag:'Agenda',rl:'Relatórios',cg:'Congregações',us:'Usuários',fp:'Fichas do Portal',lg:'LGPD',au:'Auditoria',cf:'Configuração',pf:'Meu perfil',mf:'Cadastro de membro'};
+const CFG=['cf','us','cg'];
 function show(v){if(!ADMIN&&['cg','cf','us','cart'].includes(v))v='home';
- if(v!='mf'&&MF.dirty&&!$('#mf').hidden){ask('Descartar alterações?','Há alterações não salvas neste cadastro. Se você sair agora, elas serão perdidas.','Sim, descartar',()=>{MF.dirty=false;show(v)});menu(false);return}['home','oc','mb','cart','mf','an','ag','rl','cg','cf','us','fp','lg','au','pf'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=i!=v});$('#bc').innerHTML=v=='home'?'':`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}<span>${NOMES[v]}</span>`;document.querySelectorAll('.menu a[data-v]').forEach(a=>{const on=a.dataset.v==(v=='mf'?'mb':v);a.classList.toggle('on',on);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});menu(false);window.scrollTo(0,0);if(v=='home'){painel();agHome()}if(v=='oc'){lista();ocKpi()}if(v=='mb'){membros(1);mbKpi()}if(v=='cart')cartCarrega();if(v=='an'){if(!ANIV_INI){ANIV_INI=true;$('#ames').value=String(new Date().getMonth()+1)}anivers();anKpi()}if(v=='pf')perfil();if(v=='ag')agenda();if(v=='rl'){if(!REL_INI){REL_INI=true;relPadrao()}relatorio()}if(v=='cg')congs();if(v=='cf')config();if(v=='us')usuarios();if(v=='au')auditoria();if(v=='fp')fpAba('fi');if(v=='lg')lgpd()}
+ if(v!='mf'&&MF.dirty&&!$('#mf').hidden){ask('Descartar alterações?','Há alterações não salvas neste cadastro. Se você sair agora, elas serão perdidas.','Sim, descartar',()=>{MF.dirty=false;show(v)});menu(false);return}['home','oc','mb','cart','mf','an','ag','rl','cg','cf','us','fp','lg','au','pf'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=i!=v});$('#bc').innerHTML=v=='home'?'':`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}${v=='us'||v=='cg'?`<a href="#" data-v="cf">${NOMES.cf}</a>${ico('chev-r')}`:''}<span>${NOMES[v]}</span>`;if(ADMIN){$('#cftop').hidden=!CFG.includes(v);document.querySelectorAll('#cftop [data-v]').forEach(t=>t.setAttribute('aria-selected',t.dataset.v==v))}document.querySelectorAll('.menu a[data-v]').forEach(a=>{const on=a.dataset.v==(v=='mf'?'mb':CFG.includes(v)?'cf':v);a.classList.toggle('on',on);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});menu(false);window.scrollTo(0,0);if(v=='home'){painel();agHome()}if(v=='oc'){lista();ocKpi()}if(v=='mb'){membros(1);mbKpi()}if(v=='cart')cartCarrega();if(v=='an'){if(!ANIV_INI){ANIV_INI=true;$('#ames').value=String(new Date().getMonth()+1)}anivers();anKpi()}if(v=='pf')perfil();if(v=='ag')agenda();if(v=='rl'){if(!REL_INI){REL_INI=true;relPadrao()}relatorio()}if(v=='cg')congs();if(v=='cf')config();if(v=='us')usuarios();if(v=='au')auditoria();if(v=='fp')fpAba('fi');if(v=='lg')lgpd()}
 document.querySelectorAll('.menu a[data-v]').forEach(a=>a.onclick=e=>{e.preventDefault();show(a.dataset.v)});
+if(ADMIN)document.querySelectorAll('#cftop [data-v]').forEach(t=>t.onclick=()=>show(t.dataset.v));
 $('#bc').onclick=e=>{const a=e.target.closest('a[data-v]');if(a){e.preventDefault();show(a.dataset.v)}};
 $('#qo').onclick=()=>{show('oc');form()};
 /* cartões do Início levam à lista correspondente (o filtro é aplicado antes de abrir a tela, evitando consulta dupla) */
@@ -895,13 +897,13 @@ async function pmCarrega(){$('#pm-er').textContent='';const r=await api('/api/co
 async function pmLiga(ativo){$('#pm-er').textContent='';const sw=$('#pm-sw');sw.disabled=true;const r=await api('/api/config/portal-membro',{m:'PUT',b:{ativo}});
  if(!r.ok){sw.disabled=false;$('#pm-er').textContent=r.j.erro||'Não foi possível alterar agora.';return}
  pmTela(r.j);toast(ativo?'Portal ativado. Copie a senha e envie aos membros.':'Portal desativado. Os membros não conseguem mais entrar.')}
-$('#pm-sw').onclick=()=>{if(!PM)return;if(PM.ativo)ask('Desativar o Portal do Membro','Os membros que estiverem com o portal aberto serão desconectados agora e quem tentar entrar verá que o acesso está temporariamente indisponível. A senha atual será apagada.','Sim, desativar',()=>pmLiga(false));else pmLiga(true)};
-$('#pm-ns').onclick=()=>ask('Gerar nova senha','A senha atual deixará de valer agora e os membros que estiverem com o portal aberto serão desconectados. Você precisará enviar a nova senha aos membros.','Sim, gerar nova senha',async()=>{$('#pm-er').textContent='';const r=await api('/api/config/portal-membro/nova-senha',{m:'POST',b:{}});if(!r.ok){$('#pm-er').textContent=r.j.erro||'Não foi possível gerar a senha.';return}pmTela(r.j);toast('Nova senha gerada')},false);
+if(ADMIN)$('#pm-sw').onclick=()=>{if(!PM)return;if(PM.ativo)ask('Desativar o Portal do Membro','Os membros que estiverem com o portal aberto serão desconectados agora e quem tentar entrar verá que o acesso está temporariamente indisponível. A senha atual será apagada.','Sim, desativar',()=>pmLiga(false));else pmLiga(true)};
+if(ADMIN)$('#pm-ns').onclick=()=>ask('Gerar nova senha','A senha atual deixará de valer agora e os membros que estiverem com o portal aberto serão desconectados. Você precisará enviar a nova senha aos membros.','Sim, gerar nova senha',async()=>{$('#pm-er').textContent='';const r=await api('/api/config/portal-membro/nova-senha',{m:'POST',b:{}});if(!r.ok){$('#pm-er').textContent=r.j.erro||'Não foi possível gerar a senha.';return}pmTela(r.j);toast('Nova senha gerada')},false);
 async function pmCopia(t,ok){let c=false;try{await navigator.clipboard.writeText(t);c=true}catch(_){try{const x=document.createElement('textarea');x.value=t;x.style.position='fixed';x.style.opacity='0';document.body.appendChild(x);x.select();c=document.execCommand('copy');x.remove()}catch(__){}}
  if(c)toast(ok);else toast('Não foi possível copiar automaticamente. Selecione e copie o texto manualmente.','err')}
-$('#pm-cs').onclick=()=>PM&&PM.codigo&&pmCopia(PM.codigo,'Senha copiada');
-$('#pm-cl').onclick=()=>pmCopia(location.origin+'/membro','Endereço copiado');
-$('#pm-cm').onclick=()=>PM&&PM.codigo&&pmCopia(`Atualize o seu cadastro na igreja:\n${location.origin}/membro\nSenha do portal: ${PM.codigo}\nInforme também o seu nome completo e a data de nascimento.`,'Mensagem copiada');
+if(ADMIN)$('#pm-cs').onclick=()=>PM&&PM.codigo&&pmCopia(PM.codigo,'Senha copiada');
+if(ADMIN)$('#pm-cl').onclick=()=>pmCopia(location.origin+'/membro','Endereço copiado');
+if(ADMIN)$('#pm-cm').onclick=()=>PM&&PM.codigo&&pmCopia(`Atualize o seu cadastro na igreja:\n${location.origin}/membro\nSenha do portal: ${PM.codigo}\nInforme também o seu nome completo e a data de nascimento.`,'Mensagem copiada');
 /* ===== Relatórios: comparativo (período atual x anterior) ===== */
 let RQ='',REL_INI=false;const rlMark=()=>document.querySelectorAll('[data-rd]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.rd==$('#rld').value));
 document.querySelectorAll('[data-rd]').forEach(b=>b.onclick=()=>{$('#rld').value=b.dataset.rd;relatorio()});

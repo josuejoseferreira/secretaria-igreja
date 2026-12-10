@@ -120,6 +120,7 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
     {% if msg %}<div class="lx-err" role="alert"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>{{ msg }}</span></div>{% endif %}
     <form method="post" id="f"{% if acao %} action="{{ acao }}"{% endif %}>
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if travada %}<input type="text" name="username" autocomplete="username" value="{{ login_usuario }}" readonly hidden>{% endif %}
       {% if not travada %}      <label>
         <span><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4.4 0-8 2.2-8 5v1.5c0 .8.7 1.5 1.5 1.5h13c.8 0 1.5-.7 1.5-1.5V19c0-2.8-3.6-5-8-5z"/></svg>Login</span>
         <input name="login" placeholder="Digite seu login..." autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus required>
@@ -153,7 +154,7 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
     b.title=ver?'Ocultar senha':'Mostrar senha';
     i.focus();
   });
-  f.addEventListener('submit',function(){ if(g.disabled)return; setTimeout(function(){g.disabled=true},0); });
+  f.addEventListener('submit',function(){ i.type='password'; if(g.disabled)return; setTimeout(function(){g.disabled=true},0); });
   window.addEventListener('pageshow',function(){g.disabled=false});
 })();
 </script>
