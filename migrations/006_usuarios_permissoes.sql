@@ -1,7 +1,4 @@
 -- Perfis de acesso (Administrador / Usuário comum) e congregações liberadas por usuário.
--- Perfis antigos (ex.: 'secretario') viram 'usuario'; o 'admin' continua igual.
-UPDATE usuarios SET perfil = 'usuario' WHERE perfil <> 'admin';
-ALTER TABLE usuarios ALTER COLUMN perfil SET DEFAULT 'usuario';
 ALTER TABLE usuarios ADD CONSTRAINT ck_usuarios_perfil CHECK (perfil IN ('admin', 'usuario'));
 ALTER TABLE usuarios ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE usuarios ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();

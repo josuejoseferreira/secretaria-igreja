@@ -5,10 +5,11 @@ import os, sys, io, re, glob, base64, random
 
 url = os.environ.get("TEST_DATABASE_URL", "")
 if not url.split("?")[0].endswith("_test"): sys.exit("TEST_DATABASE_URL deve terminar em _test (o banco é zerado).")
-os.environ.update(DATABASE_URL=url, SECRET_KEY="chave-de-teste", ADMIN_LOGIN="admin", ADMIN_PASSWORD="senha-de-teste-123", HOST="127.0.0.1", COOKIE_SECURE="0")
-# O sistema precisa funcionar SEM nenhuma variável R2_* (e sem DEV_SEM_LOGIN: o login é o de verdade)
+# DATABASE_URL_DIRECT também aponta para o banco de teste: assim o .env local não faz o teste migrar outro banco
+os.environ.update(DATABASE_URL=url, DATABASE_URL_DIRECT=url, SECRET_KEY="chave-de-teste", SUPORTE_LOGIN="suporte", SUPORTE_PASSWORD="senha-de-teste-123", HOST="127.0.0.1", COOKIE_SECURE="0")
+# O sistema precisa funcionar SEM nenhuma variável R2_*
 for k in list(os.environ):
-    if k.startswith("R2_") or k in ("DATABASE_URL_DIRECT", "DEV_SEM_LOGIN"): os.environ.pop(k)
+    if k.startswith("R2_"): os.environ.pop(k)
 import psycopg
 from psycopg.errors import RaiseException
 import app as A
@@ -139,7 +140,7 @@ def csrf_de(cli):
     with cli.session_transaction() as s: return s.get("csrf", "")
 def entrar_admin():
     cli = A.app.test_client(); cli.get("/login")
-    r = cli.post("/login", data=dict(login="admin", senha="senha-de-teste-123", csrf=csrf_de(cli)))
+    r = cli.post("/login", data=dict(login="suporte", senha="senha-de-teste-123", csrf=csrf_de(cli)))
     assert r.status_code in (302, 200), r.status_code
     cli.get("/"); return cli
 def api(cli, metodo, rota, corpo=None):

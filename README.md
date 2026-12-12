@@ -14,28 +14,42 @@ As extensões são criadas pela própria migration (usuário `postgres` tem perm
 `psql -U postgres -d secretaria -c "CREATE EXTENSION IF NOT EXISTS unaccent; CREATE EXTENSION IF NOT EXISTS pg_trgm;"`
 
 ## 3. Instalar
-Dê dois cliques em **instalar.bat** (cria `.venv`, instala dependências e cria o `.env` a partir do `.env.example`, sem sobrescrever um `.env` existente).
+    python -m venv .venv
+    .venv\Scripts\Activate.ps1
+    pip install -r requirements.txt
+    copy .env.example .env
 
 ## 4. Configurar o .env
-Edite `DATABASE_URL` (com a senha do postgres), `SECRET_KEY` (texto longo e aleatório), `ADMIN_PASSWORD` (mín. 8 caracteres) e `TEST_DATABASE_URL`.
+Edite `DATABASE_URL` (com a senha do postgres), `SECRET_KEY` (texto longo e aleatório), `SUPORTE_LOGIN` e `SUPORTE_PASSWORD` (conta de suporte técnico; mín. 8 caracteres, com letras e números) e `TEST_DATABASE_URL`.
 Se a senha tiver `@ # / :` troque por `%40 %23 %2F %3A` na URL.
 
-## 5. Migrations e administrador
+## 5. Instalação (migrations e conta de suporte)
+Use um banco **vazio**.
+
     # PowerShell                          # Git Bash
     .\.venv\Scripts\Activate.ps1          source .venv/Scripts/activate
     python app.py migrate
 
-Cria as tabelas pendentes e o usuário `admin` (senha = `ADMIN_PASSWORD`) **somente se ele não existir**; a senha nunca é redefinida depois. As migrations **não** rodam ao iniciar o app. Para conferir: `python app.py check`.
+Cria as tabelas e a única conta automática: `suporte` ("Suporte técnico", senha `SUPORTE_PASSWORD`). As migrations **não** rodam ao iniciar o app.
+Para conferir: `python app.py check`. Um banco com contas de instalação anterior é recusado, sem alteração.
 
-### Trocar a senha do admin depois
+### Primeiro administrador da igreja
+1. O responsável técnico entra com `suporte`.
+2. Em *Configuração > Usuários*, cria a conta individual do responsável da igreja, perfil **Administrador**.
+3. Essa pessoa entra e o sistema exige a troca da senha provisória. A partir daí a igreja cadastra os próprios usuários.
+
+Contas, proteção e auditoria: `docs/SUPORTE_E_CONTROLE_DE_ACESSO.md`.
+
+### Trocar a senha da conta de suporte
     python app.py senha
-(pede a nova senha duas vezes). Mudar `ADMIN_PASSWORD` no `.env` depois do primeiro `migrate` **não** altera a senha já criada.
+(ou pela tela, com o próprio titular conectado). Mudar `SUPORTE_PASSWORD` não altera a senha já gravada.
 
 ## 6. Iniciar
-Dê dois cliques em **iniciar.bat** (ou `python app.py`) e abra http://localhost:5000. Login: `admin` + a senha do `ADMIN_PASSWORD`. O iniciar.bat reinicia normalmente após religar o computador (o serviço do PostgreSQL sobe sozinho).
+Com o ambiente ativado, `python app.py` e abra http://localhost:5000. Cada pessoa entra com a própria conta.
 
 ## 7. Testes
-    python test_ocorrencias.py
+    python test_suporte.py     # contas e autenticação (precisa do banco de teste)
+    python test_fotos.py       # precisa do banco de teste
 Usa **somente** `TEST_DATABASE_URL` (o nome do banco precisa terminar em `_test`; ele é apagado e recriado a cada execução). Recusa rodar se não for assim.
 
 ## 8. Erros comuns
@@ -46,25 +60,20 @@ Usa **somente** `TEST_DATABASE_URL` (o nome do banco precisa terminar em `_test`
 - `Migrations pendentes` → `python app.py migrate`.
 - `Extensões ausentes` → reinstale o PostgreSQL com o pacote padrão ou instale o contrib.
 
-## 9. Preparado para publicação futura (nada foi publicado)
-- **GitHub:** `.gitignore` já exclui `.env`, `.venv`, dumps e logs.
-- **Render:** `gunicorn app:app`, lê `PORT`, `HOST=0.0.0.0`, `COOKIE_SECURE=1`, debug desligado, rota `/health`. Migrations por comando controlado (`python app.py migrate`), nunca no start.
-- **Neon:** o banco principal é `secretaria_demo` (o antigo `neondb` não é mais usado). `DATABASE_URL` pooled (com `sslmode=require`) para o app; `DATABASE_URL_DIRECT` (conexão direta, também em `secretaria_demo`) usada só pelo `migrate`. Confira as variáveis no painel do Render: o `.env` não vai para o deploy.
+## 9. Publicação (Render + Neon)
+Procedimento completo, com banco novo, em `docs/IMPLANTACAO_RENDER.md`.
 
 ## 10. Backup
     pg_dump -U postgres -Fc secretaria > backup.dump
     pg_restore -U postgres -d secretaria --clean backup.dump
 
 ## 11. Membros, Histórico e Aniversariantes
-**Atualizando uma instalação existente:** copie os arquivos novos e rode `python app.py migrate` (aplica só a `002_membros.sql`, que apenas **cria** as tabelas `membros` e `historico_membro`; nada existente é alterado). Depois reinicie o app.
 
 - **Membros** (menu): filtros por Status, Congregação, Nome, Status da Membresia e Cargo; ações Visualizar, Editar e Excluir (com confirmação). A ficha é um formulário em seções; o CEP usa o mesmo preenchimento automático da aba Ocorrências.
 - **Excluir** é lógico: o cadastro some das telas, mas o registro e o histórico continuam no banco. O CPF de um membro excluído pode ser reutilizado.
 - **Histórico do Membro** é permanente e só cresce: o secretário é sempre o usuário logado (gravado no servidor) e o banco bloqueia UPDATE/DELETE nessa tabela. Mudar status, congregação ou cargo nunca mexe no histórico.
 - **Cargo Eclesiástico** só vale para Status da Membresia = Membro (para Congregado o sistema descarta o cargo).
 - **Aniversariantes** (menu): filtros por período, mês, nome e congregação (considera dia/mês, ignora o ano; períodos que viram o ano, como 20/12 a 10/01, funcionam). **Imprimir** abre uma página limpa com os mesmos filtros. Membros com Status *Faleceu* ou *Desligado* não aparecem na lista (regra ajustável em `SEM_ANIVERSARIO`, no `app.py`).
-- Testes: `python test_membros.py` (mesmo banco `*_test` dos outros testes).
-- Dados de exemplo: `python gerar_membros_exemplo.py` cria ~100 membros fictícios (com histórico e aniversários espalhados pelo ano; aceita um número, ex.: `... 60`). `python gerar_membros_exemplo.py --limpar` remove só eles, identificados pelo e-mail `@exemplo.teste`.
 
 ## 12. Interface (reformulação visual)
 - **CSS:** `static/css/app.css` (tokens em variáveis `:root`, componentes e regras responsivas). Serve o app e a tela de login; a impressão de aniversariantes tem CSS próprio dentro do template.
@@ -74,17 +83,14 @@ Usa **somente** `TEST_DATABASE_URL` (o nome do banco precisa terminar em `_test`
 - Nenhuma rota, API, regra de negócio ou tabela foi alterada nesta etapa; só a marcação HTML da tela de login (agora em `login.html`).
 
 ## 13. Configuração > Faixa etária e resumo dos membros
-**Ao atualizar:** copie os arquivos e rode `python app.py migrate` (aplica `003_faixas_etarias.sql`, que só cria a tabela `faixas_etarias` com os padrões). Depois reinicie o app.
 - Menu **Configuração > Faixa etária**: você define até que idade vai cada faixa (padrão: Crianças até 11, Adolescentes até 17, Jovens até 29, Adultos até 59; **Idosos** começa onde Adultos termina). Os limites precisam ser crescentes. A idade é calculada em anos completos pela data de nascimento.
 - A tela **Início** mostra o **Resumo dos membros**: total de ativos, membros e congregados (pela *Status da Membresia*), mulheres, homens e as 5 faixas etárias. **Só entram cadastros com Status Ativo** e não excluídos; cadastros sem data de nascimento ou sem sexo são avisados na nota do resumo (não entram nessas contagens).
 - API: `GET/PUT /api/config/faixas-etarias` e `GET /api/painel/membros` (o contrato de `/api/painel` não mudou).
 
 ## 14. Etapa de "conferência" removida
 Toda ocorrência registrada já vale; não existe mais "aguardando conferência". Foram removidos: o cartão do Início, o endpoint `POST /api/lotes/<id>/conferir`, o contador `conf` de `/api/painel` e a regra que só permitia editar lotes "Lançada" (agora só lotes **Cancelados** não são editáveis).
-**Ao atualizar:** rode `python app.py migrate` (aplica `004_remove_conferencia.sql`): lotes que estavam "Conferida" passam a "Lançada" e o banco deixa de aceitar o valor *Conferida*. Nenhuma ocorrência é apagada; o histórico antigo ("lote conferida") é mantido.
 
 ## 15. Relatórios > Comparativo (período atual x anterior) e datas de chegada/saída
-**Ao atualizar:** rode `python app.py migrate` (aplica `005_membros_chegada_saida.sql`: só **acrescenta** as colunas `data_chegada`, `data_saida` e `forma_saida` em `membros`) e reinicie.
 - **Tela Relatórios:** filtros *Descrição* (Todas as ocorrências, cada tipo de ocorrência, Membros ativos, Congregados ativos e cada cargo eclesiástico), *Data inicial* e *Data final*. Mostra cartões (anterior, atual e variação), gráfico de barras por congregação e o grid **Congregação | Período anterior | Período atual** (com ▲ cresceu, ▼ diminuiu ou = manteve), linha de total e botão Imprimir.
 - **Período anterior** é calculado para trás: meses fechados (um mês, trimestre, ano...) voltam o mesmo número de meses; outros períodos voltam o mesmo número de dias, terminando na véspera da data inicial.
 - **Ocorrências:** contam os registros (pessoas) pela data da ocorrência dentro de cada período; canceladas não entram.
@@ -96,7 +102,7 @@ Toda ocorrência registrada já vale; não existe mais "aguardando conferência"
 
 Dois perfis de acesso:
 
-- **Administrador:** acesso total a todas as funções e congregações. É o único que cadastra usuários (comuns ou administradores), define o perfil, escolhe as congregações de cada um, ativa/desativa contas, redefine senhas e gerencia congregações e a configuração de faixa etária. Menu **Usuários**.
+- **Administrador:** acesso total a todas as funções e congregações. Cadastra usuários (comuns ou administradores), define o perfil, escolhe as congregações de cada um, ativa/desativa contas, redefine senhas e gerencia congregações e a configuração de faixa etária. Fica em *Configuração > Usuários*. **Exceção:** a conta `suporte` pertence ao responsável técnico e só o próprio titular pode alterá-la.
 - **Usuário comum:** só enxerga e lança dados nas congregações liberadas pelo administrador. Ocorrências, membros, aniversariantes, resumo do Início, relatórios e impressões mostram somente essas congregações. Não vê (e o servidor bloqueia) Usuários, Congregações e Configuração.
 
 Como funciona a segurança:
@@ -105,9 +111,6 @@ Como funciona a segurança:
 - Desativar o usuário, trocar o perfil, as congregações ou a senha vale **imediatamente**, mesmo com a pessoa logada.
 - O administrador não consegue rebaixar nem desativar a si mesmo, então o sistema nunca fica sem administrador. O login não pode ser alterado depois de criado. Usuários não são apagados, só desativados (o histórico dos lançamentos é preservado).
 - Usuário comum precisa ter ao menos uma congregação. Membros sem congregação só aparecem para administradores.
-- A migration `006_usuarios_permissoes.sql` converte perfis antigos (ex.: `secretario`) em usuário comum **sem congregação liberada**: depois de atualizar, entre como administrador e libere as congregações de cada um.
-- Teste automático: `python test_usuarios.py` (usa o banco `_test`).
-- **Produção (Render/Neon):** o deploy **não** roda migrations sozinho. Depois de publicar uma versão nova, rode `python app.py migrate` apontando para o banco `secretaria_demo` do Neon (use `DATABASE_URL_DIRECT` com a conexão direta; confira com `python app.py check`, que lista migrations pendentes). Sem isso, telas novas dão "Erro interno" ou "banco desatualizado".
 
 ## 15. Portal do Membro (atualização cadastral pelo próprio membro)
 
@@ -118,7 +121,6 @@ Como funciona a segurança:
 - **Registro:** cada envio com mudança grava um registro permanente (antes/depois, CPF mascarado) e uma linha no Histórico do membro ("... (membro, via portal)"). Liberações, novas senhas, trocas e revogações ficam em `membro_acesso_log` (permanente).
 - **Revogar:** bloqueia novos logins e derruba as sessões abertas; cadastro, conta e histórico são mantidos. Liberar de novo gera novas credenciais (mesmo login).
 - **Segurança:** conta de membro só alcança as rotas do portal (lista fechada no `auth()`); o vínculo conta→cadastro vem do banco, nunca do navegador; CSRF em todas as gravações; 5 senhas erradas = 15 min de bloqueio (só contas de membro).
-- **Instalação:** `python app.py migrate` (aplica `013_portal_membro.sql`; só adiciona colunas/tabelas) e reinicie. Testes: `TEST_DATABASE_URL=... python test_portal_membro.py`.
 
 ## 16. Portal do Membro com chave geral e senha única (Configuração > Portal do Membro)
 - **Onde:** menu **Fichas do Portal → aba Portal do Membro** (antes ficava em Configuração; Configuração mantém só *Faixa etária* e *Fonte*). Somente **Administrador**; o servidor responde 403 para qualquer outro usuário.
@@ -132,7 +134,6 @@ Como funciona a segurança:
 - **Registro:** cada envio com mudança grava um registro permanente (antes/depois, CPF mascarado) e uma linha no Histórico do membro (“… (membro, via portal)”). Quem ativou, desativou ou trocou a senha fica em `portal_config_log` (permanente; a senha não é gravada ali).
 - **Contas individuais (seção 15):** continuam existindo, mas também obedecem à chave geral: com o portal desativado elas veem a mesma mensagem.
 - **Atenção:** a senha única fica gravada em texto no banco (o administrador precisa vê-la); trate o banco como já deve tratar. Quem sabe a senha e o CPF de um membro consegue abrir o cadastro dele; por isso toda alteração é registrada. Troque a senha quando quiser (por exemplo, a cada campanha de atualização).
-- **Instalação:** `python app.py migrate` (aplica `014_portal_chave_geral.sql`; só adiciona tabelas e permite “sem usuário” nos registros de alteração) e reinicie. Testes: `TEST_DATABASE_URL=... python test_portal_codigo.py`.
 
 ## Segurança de acesso (etapas 3 a 5 da adequação LGPD)
 
@@ -144,10 +145,8 @@ Como funciona a segurança:
 - **Auditoria:** tabela `auditoria` (imutável no banco) e tela *Auditoria* para administradores. Nunca guarda senhas, hashes ou tokens.
 - **Preservação:** o banco impede DELETE em membros, ocorrências, lotes, histórico, congregações, usuários e acessos; a foto do membro
   é a única exceção: há UMA foto atual por membro e a anterior é descartada de vez (ver seção 19). Exclusões no sistema são lógicas (arquivar/inativar).
-- **Limite por origem (IP):** 20 falhas em 15 min recusam novas tentativas daquele IP sem contá-las contra as contas.
+- **Limite por origem (IP):** 5 falhas em 15 min recusam novas tentativas daquele IP sem contá-las contra as contas.
   No Render defina `TRUST_PROXY=1` (e `COOKIE_SECURE=1`, que também liga o HSTS).
-- Migrations novas: `016_bloqueio_permanente`, `017_auditoria`, `018_preservacao_documental`. Testes novos: `python test_seguranca.py`.
-- Os scripts `gerar_*_exemplo.py --limpar` que apagam registros deixam de funcionar de propósito; para limpar dados de exemplo, recrie o banco de teste.
 
 ## Portal do Membro com aprovação (etapa 6)
 
@@ -177,10 +176,9 @@ Tela **LGPD** (somente administrador), migrations `020_portal_falhas_origem` e `
 
 ## Backup, integridade e testes gerais (etapas 8 e 9)
 
-- **Backup:** `python app.py backup` (ou `backup_banco.bat`), `verificar-backup`, `testar-restauracao`, `verificar-integridade`. Procedimento completo em `docs/BACKUP_E_RESTAURACAO.md`;
+- **Backup:** `python app.py backup`, `verificar-backup`, `testar-restauracao`, `verificar-integridade`. Procedimento completo em `docs/BACKUP_E_RESTAURACAO.md`;
   acesso restrito do aplicativo ao banco em `docs/ROLE_APLICACAO.sql`. Registro das operações: tela LGPD → Backup (migration 022).
 - **Senhas:** Argon2id (instale `argon2-cffi`: `pip install -r requirements.txt`); hashes antigos são atualizados no próximo login.
-- **Testes:** `python rodar_testes.py` executa todos os arquivos `test_*.py` (use um banco de teste `..._test`). Mapa pedido x implementação x teste: `docs/CONFORMIDADE_LGPD.md`.
 
 ## 17. Número de identificação da igreja (Fase 1 do módulo Carteirinhas)
 Número oficial do membro nas fichas físicas e históricas. **Não é o id interno do banco.** Aparece no cadastro de membro, aba *Dados eclesiásticos*, bloco *Identificação da igreja*.
@@ -193,8 +191,6 @@ Número oficial do membro nas fichas físicas e históricas. **Não é o id inte
 - **Nunca altera sozinho:** membro que já tem número não é renumerado pela opção automática e o número não pode ser apagado (só trocado por outro).
 - **Auditoria:** `membro_identificacao_atribuida` / `membro_identificacao_alterada` (valor anterior, novo, origem manual/automática, responsável, IP e data) e o diff em `membro_alterado` / `portal_ficha_aprovada`. A tabela `auditoria` continua imutável.
 - **Portal do Membro:** o número nunca entra na ficha (não está em `PORTAL_EDITAVEIS`), mesmo que alguém tente enviá-lo.
-- **Instalação:** `python app.py migrate` (aplica `024_identificacao_igreja.sql`: só **adiciona** coluna, CHECK e índice; não altera nenhum cadastro) e reinicie. Em produção (Neon) rode a migration **antes** de publicar o código.
-- **Testes:** `python test_identificacao_unidade.py` (sem banco) e `python test_identificacao.py` (banco `_test`). Os testes antigos importam `_numid_teste.py`, atalho só de teste que injeta número nas criações antigas.
 
 ## 18. Carteirinhas (Fase 2)
 Menu lateral **Carteirinhas** (depois de Membros), **somente Administrador** (item de menu, tela e todas as rotas `/api/carteirinhas/*` checadas no servidor com `@so_admin`). Segue as telas 1, 3 e 4 da especificação visual.
@@ -206,18 +202,11 @@ Menu lateral **Carteirinhas** (depois de Membros), **somente Administrador** (it
 - **Arquivos:** `Carteirinhas_AAAA_NNN.pdf` (numeração por ano, sem repetir, mesmo com geração simultânea). Ficam no PostgreSQL (`carteirinha_arquivos.pdf`, bytea): entram no backup e sobrevivem a reinício do Render. Histórico: arquivo, data e hora, quantidade, responsável; **baixar de novo** a qualquer momento. As tabelas `carteirinha_arquivos` e `carteirinha_emissoes` são permanentes (trigger impede alterar/apagar). A emissão guarda o número impresso e o tipo de cada membro (os membros incluídos ficam no banco e na auditoria; a tela mostra só o que o PDF de especificação mostra).
 - **Auditoria:** `carteirinhas_geradas` (arquivo, quantidade, tipo, membros) e `carteirinha_arquivo_baixado`.
 - **Modelo do cartão** (`carteirinha_pdf.py`): reprodução da arte oficial do cliente (CorelDRAW "Cartão - 0120"), nas medidas da arte, **90 x 61,3 mm** cada lado. **Frente:** `ADE - 0120`, logotipo com o globo, nome da igreja, foto 4:5 com moldura arredondada, cargo eclesiástico, nome, filiação (pai e mãe), data de nascimento, data de batismo, data de emissão e endereço na faixa azul. **Verso:** nome da igreja na faixa azul, avisos, logotipo ADE, versículo (1Pe 2:9) e assinatura do pastor presidente. A arte fica em `static/images/` (`carteirinha_fundo_frente.jpg`, `carteirinha_fundo_verso.jpg`, `carteirinha_logo_frente.png`, `carteirinha_logo_verso.png`) e as fontes livres equivalentes às da arte em `static/fonts/carteirinha/` (licenças em `licencas/`). Textos fixos (nome da igreja, endereço, pastor, avisos, versículo, prefixo `ADE`) ficam no dicionário `MODELO` do arquivo.
-- **Instalação:** `pip install -r requirements.txt` (novo: `reportlab`, que traz o Pillow) e `python app.py migrate` (aplica `025_carteirinhas.sql`: só cria tabelas novas). Sem o reportlab, o resto do sistema funciona e a geração responde com uma mensagem clara.
-- **Testes:** sem banco: `test_carteirinha_pdf.py`, `test_carteirinhas_rotas.py`. Com banco `_test`: `test_carteirinhas.py`. Todos entram em `python rodar_testes.py`.
 
 ## 19. Fotos: só no PostgreSQL, uma por membro, sem histórico
 - **Onde ficam:** direto no banco (Neon/PostgreSQL), tabela `membro_foto` (`bytea`). Nada é gravado em disco e **não há serviço externo de imagens** (o Cloudflare R2 e o `boto3` foram removidos; nenhuma variável `R2_*` é usada). O backup do banco já contém as fotos.
 - **Uma foto atual por membro:** trocar a foto sobrescreve a anterior; remover apaga a linha. Nada é copiado, nenhuma tabela guarda versões antigas. A auditoria registra só o *fato* (foto enviada, substituída ou removida), nunca a imagem.
 - **Portal do Membro:** a foto enviada fica na ficha pendente (separada da foto oficial) até a Secretaria decidir. Ao **aprovar**, ela vira a foto atual do membro; ao **recusar** ou quando um novo envio **substitui** a ficha, a imagem é descartada. Nos três casos o próprio banco apaga a imagem da ficha (gatilho em `f_portal_ficha_protege`); texto, decisão e justificativa da ficha permanecem.
 - **O que não mudou:** histórico cadastral do membro, documentos, auditoria geral, fichas do Portal (texto), carteirinhas já emitidas (cada PDF emitido é um documento e não é alterado).
-- **Migration `026_fotos_sem_historico.sql`** (não altera as antigas): remove o arquivamento automático e a tabela `membro_foto_versoes` e passa a descartar a imagem das fichas decididas. Como **descarta dados**, ela se recusa a rodar sozinha quando há algo a descartar. Em produção:
-  1. `python app.py verificar-fotos` (só leitura): lista quantas versões/imagens serão descartadas e avisa se existe algum impedimento.
-  2. `python app.py backup` e `python app.py verificar-backup <arquivo>`.
-  3. `python app.py migrate --confirmar-descarte-fotos`.
-  Em banco novo ou sem nada a descartar, basta `python app.py migrate`. Tudo corre numa transação: se algo falhar, nada é alterado.
 - **Cópias de segurança antigas** (e o histórico de recuperação do provedor) continuam com as fotos antigas até expirarem; o descarte vale para o banco atual.
 - **Teste:** `python test_fotos.py` (banco `_test`; não precisa de nenhuma variável R2).

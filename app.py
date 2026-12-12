@@ -39,9 +39,11 @@ def cfg(nome):
     if not v: sys.exit(f"Configuração ausente: {nome}. Veja o .env.example e o README.")
     return v
 DB = cfg("DATABASE_URL")
-LOGIN = os.environ.get("ADMIN_LOGIN", "admin").strip() or "admin"
-# Só para testes locais: entra direto como admin. Ignorado se HOST não for 127.0.0.1 ou COOKIE_SECURE=1.
-DEV = os.environ.get("DEV_SEM_LOGIN") == "1" and os.environ.get("HOST", "127.0.0.1") == "127.0.0.1" and os.environ.get("COOKIE_SECURE", "0") != "1"
+# Conta de SUPORTE TÉCNICO: única criada na instalação; pertence ao responsável técnico. As demais contas são da igreja.
+LOGIN = cfg("SUPORTE_LOGIN").lower()
+if LOGIN != "suporte": sys.exit("Configuração inválida: SUPORTE_LOGIN deve ser 'suporte'. Veja o .env.example e o README.")
+NOME_SUPORTE = "Suporte técnico"
+LOGINS_RESERVADOS = {"admin", "zack"}   # a igreja usa contas individuais: estes logins não são aceitos
 app.secret_key = cfg("SECRET_KEY")
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=28800,
                   SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1")
@@ -75,6 +77,27 @@ def conn(direct=False):
     url = (os.environ.get("DATABASE_URL_DIRECT") or DB) if direct else DB
     return psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
 
+def conta_suporte(c):
+    return c.execute("SELECT id,login,perfil,ativo FROM usuarios WHERE login=%s", (LOGIN,)).fetchone()
+
+def eh_login_suporte(login):
+    return str(login).lower() == LOGIN
+
+def nome_reservado(nome):
+    """"Suporte técnico" identifica a conta de suporte na auditoria: nenhuma outra conta pode usar esse nome."""
+    s = "".join(x for x in unicodedata.normalize("NFD", str(nome)) if not unicodedata.combining(x))
+    return " ".join(s.split()).casefold() == "suporte tecnico"
+
+def criar_conta_suporte(c):
+    """Cria a conta de suporte se ela ainda não existir. Nunca altera uma conta existente."""
+    if conta_suporte(c): return
+    pw = cfg("SUPORTE_PASSWORD")
+    if erro_senha(pw, LOGIN): sys.exit("SUPORTE_PASSWORD inválida: " + erro_senha(pw, LOGIN))
+    uid = c.execute("INSERT INTO usuarios(nome,login,senha_hash,perfil) VALUES(%s,%s,%s,'admin') RETURNING id", (NOME_SUPORTE, LOGIN, generate_password_hash(pw))).fetchone()["id"]
+    audit(c, "conta_suporte_criada", "usuarios", uid, depois=dict(login=LOGIN, perfil="admin"), motivo="Criação da conta de suporte técnico",
+          usuario_id=None, usuario_nome="Procedimento técnico (servidor)", perfil="servidor")
+    print(f"Conta de suporte técnico '{LOGIN}' criada.")
+
 def init_db(confirmar_descarte_fotos=False):
     with conn(direct=True) as c:
         # vale só dentro desta transação; a migration 026 só descarta versões antigas de fotos se receber "sim"
@@ -88,16 +111,14 @@ def init_db(confirmar_descarte_fotos=False):
                 c.execute("INSERT INTO schema_migrations VALUES(%s)", (n,))
         for slug, t in TIPOS.items():
             c.execute("INSERT INTO tipos_ocorrencia(slug,nome) VALUES(%s,%s) ON CONFLICT(slug) DO UPDATE SET nome=EXCLUDED.nome", (slug, t[0]))
-        if not c.execute("SELECT 1 FROM usuarios WHERE login=%s", (LOGIN,)).fetchone():
-            pw = os.environ.get("ADMIN_PASSWORD", "").strip() or (secrets.token_urlsafe(16) if DEV else cfg("ADMIN_PASSWORD"))
-            if erro_senha(pw, LOGIN): sys.exit("ADMIN_PASSWORD inválida: " + erro_senha(pw, LOGIN))
-            c.execute("INSERT INTO usuarios(nome,login,senha_hash,perfil) VALUES('Administrador',%s,%s,'admin')", (LOGIN, generate_password_hash(pw)))
+        criar_conta_suporte(c)
 
 def erro_senha(s, login=None):
     """Regra de senha de todas as contas: 8 a 128 caracteres, com letras e números, e diferente do login."""
     if not isinstance(s, str) or not 8 <= len(s) <= 128: return "A senha deve ter entre 8 e 128 caracteres."
     if not (re.search(r"[A-Za-z]", s) and re.search(r"\d", s)): return "A senha deve ter letras e números."
     if login and s.lower() == str(login).lower(): return "A senha não pode ser igual ao login."
+    if login == LOGIN and len(s) < 12: return "A senha da conta de suporte deve ter ao menos 12 caracteres."
     return None
 
 def _ip():
@@ -119,6 +140,7 @@ def audit(c, operacao, entidade=None, registro_id=None, antes=None, depois=None,
     if usuario_id is _AUTO: usuario_id = session.get("uid") if rq else None
     if usuario_nome is _AUTO: usuario_nome = session.get("nome") if rq else None
     if perfil is _AUTO: perfil = getattr(g, "perfil", None) if rq else None
+    if usuario_nome == NOME_SUPORTE: perfil = "suporte"
     args = (usuario_id, (usuario_nome or None), perfil, _ip() or None, operacao, entidade, None if registro_id is None else str(registro_id),
             None if antes is None else Jsonb(_limpa(antes)), None if depois is None else Jsonb(_limpa(depois)), motivo, resultado)
     sql = "INSERT INTO auditoria(usuario_id,usuario_nome,perfil,ip,operacao,entidade,registro_id,antes,depois,motivo,resultado) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
@@ -135,7 +157,11 @@ def _falha_ip(c, ip):
 
 def _falha_senha_conta(c, u, origem):
     """Conta uma senha incorreta. Na 5ª seguida a conta é BLOQUEADA, sem prazo: só o administrador libera.
-    Retorna (tentativas, bloqueou_agora). Uma conta já bloqueada não é contada de novo."""
+    Retorna (tentativas, bloqueou_agora). Uma conta já bloqueada não é contada de novo.
+    A conta de suporte nunca é bloqueada (terceiros não podem trancá-la); vale o limite por origem (IP)."""
+    if u["login"] == LOGIN:
+        audit(c, "login_falha", "usuarios", LOGIN, depois=dict(origem=origem), resultado="falha", usuario_id=u["id"], usuario_nome=u["nome"], perfil=u["perfil"])
+        return 0, False
     r = c.execute("""UPDATE usuarios SET falhas_login=falhas_login+1,
         bloqueado=CASE WHEN falhas_login+1>=%(m)s THEN true ELSE bloqueado END,
         bloqueado_em=CASE WHEN falhas_login+1>=%(m)s THEN now() ELSE bloqueado_em END,
@@ -169,9 +195,6 @@ def auth():
         tk = request.headers.get("X-CSRF-Token") or request.form.get("csrf") or ""
         if not tk or not secrets.compare_digest(tk, session.get("csrf", "")):
             return jsonify(erro="Token de segurança inválido. Recarregue a página."), 400
-    if DEV and "uid" not in session:
-        with conn() as c: u = c.execute("SELECT id,nome,senha_hash FROM usuarios WHERE perfil='admin' AND ativo ORDER BY id LIMIT 1").fetchone()
-        if u: session.update(uid=u["id"], nome=u["nome"], sv=_sv(u["senha_hash"]))
     if request.endpoint in ("login", "membro_entrada", "membro_sair"): return
     # A sessão do portal (senha única, "pm") e a do secretário/usuário ("uid") convivem no mesmo navegador sem se derrubar:
     # as telas do portal seguem a sessão do portal; o resto do sistema segue a do usuário. Por isso, atualizar a página
@@ -211,6 +234,10 @@ def auth():
             if request.path.startswith("/api"): return jsonify(erro="Sessão bloqueada por inatividade. Informe a senha para continuar.", travada=True), 423
             return redirect("/destravar")
     elif request.headers.get("X-Atividade") != "automatica": session["ult"] = agora
+    # Senha provisória (definida por um administrador): antes de usar o sistema, a pessoa cria a própria.
+    if g.trocar_senha and not g.membro_id and request.endpoint not in ("minha_senha", "logout", "destravar"):
+        if request.path.startswith("/api"): return jsonify(erro="Troque a senha provisória para continuar."), 403
+        return redirect("/minha-senha")
     if g.membro_id:
         # Conta de membro: lista fechada (deny-by-default). Qualquer outra rota do sistema é negada no servidor.
         ep = request.endpoint
@@ -390,6 +417,30 @@ def destravar():
 @app.route("/")
 def index():
     return render_template("index.html", usuario=session["nome"], csrf=csrf(), admin=g.admin)
+
+@app.route("/minha-senha", methods=["GET", "POST"])
+def minha_senha():
+    """Cada usuário troca a própria senha, informando a atual. Membros usam a tela do Portal."""
+    msg, st = "", 200
+    if request.method == "POST":
+        atual, nova, conf = (request.form.get(k) or "" for k in ("atual", "nova", "confirma"))
+        ip = _ip()
+        with conn() as c:
+            u = c.execute("SELECT id,nome,login,perfil,senha_hash FROM usuarios WHERE id=%s FOR UPDATE", (session["uid"],)).fetchone()
+            if _ip_limitado(c, ip): msg, st = MSG_LOGIN, 429
+            elif not check_password_hash(u["senha_hash"], atual):
+                _falha_ip(c, ip); _falha_senha_conta(c, u, "troca de senha")
+                msg, st = "Senha atual incorreta.", 400
+            else:
+                msg = erro_senha(nova, u["login"]) or ("A confirmação não confere." if nova != conf else "") or ("A nova senha deve ser diferente da atual." if nova == atual else "")
+                if msg: st = 400
+                else:
+                    h = generate_password_hash(nova)
+                    c.execute("UPDATE usuarios SET senha_hash=%s,trocar_senha=false,falhas_login=0,updated_at=now() WHERE id=%s", (h, u["id"]))
+                    audit(c, "senha_propria_alterada", "usuarios", u["id"])
+                    session["sv"] = _sv(h)   # esta sessão continua; as outras caem
+                    return redirect("/")
+    return render_template("senha.html", csrf=csrf(), msg=msg, obrigatoria=g.trocar_senha), st
 
 @app.get("/logout")
 def logout():
@@ -1420,7 +1471,7 @@ def validar_usuario(d, c, novo):
 @so_admin
 def listar_usuarios():
     with conn() as c:
-        return jsonify(c.execute("""SELECT u.id,u.nome,u.login,u.perfil,u.ativo,u.bloqueado,u.falhas_login,u.bloqueado_em,u.desbloqueado_em,u.desbloqueado_por_nome,u.total_bloqueios,
+        return jsonify(c.execute("""SELECT u.id,u.nome,u.login,u.perfil,u.ativo,u.bloqueado,u.falhas_login,u.bloqueado_em,u.desbloqueado_em,u.desbloqueado_por_nome,u.total_bloqueios,(u.login='suporte') suporte,
             coalesce(array_agg(uc.congregacao_id ORDER BY uc.congregacao_id) FILTER (WHERE uc.congregacao_id IS NOT NULL),'{}') congregacoes
             FROM usuarios u LEFT JOIN usuario_congregacoes uc ON uc.usuario_id=u.id WHERE u.perfil <> 'membro' GROUP BY u.id ORDER BY lower(u.nome),u.id""").fetchall())
 
@@ -1435,8 +1486,14 @@ def criar_usuario():
     try:
         with conn() as c:
             v, erros = validar_usuario(d, c, True)
+            if not eh_login_suporte(v.get("login")) and nome_reservado(v["nome"]): erros.append('O nome "Suporte técnico" é reservado à conta de suporte.')
+            if str(v.get("login")).lower() in LOGINS_RESERVADOS: erros.append("Este login não é permitido. Use um login individual da pessoa.")
             if erros: return jsonify(erros=[dict(msg=m) for m in erros]), 400
-            uid = c.execute("INSERT INTO usuarios(nome,login,senha_hash,perfil,ativo) VALUES(%s,%s,%s,%s,%s) RETURNING id",
+            if eh_login_suporte(v["login"]):   # reservado: ninguém cria (nem duplica com outra grafia) a conta de suporte pela tela
+                audit(c, "criacao_conta_tecnica_negada", "usuarios", v["login"], resultado="negado")
+                msg = "Este login é reservado ao suporte técnico do sistema."
+                return jsonify(erro=msg, erros=[dict(msg=msg)]), 403
+            uid = c.execute("INSERT INTO usuarios(nome,login,senha_hash,perfil,ativo,trocar_senha) VALUES(%s,%s,%s,%s,%s,true) RETURNING id",
                             (v["nome"], v["login"], generate_password_hash(v["senha"]), v["perfil"], v["ativo"])).fetchone()["id"]
             gravar_congs(c, uid, v["congregacoes"])
             audit(c, "usuario_criado", "usuarios", uid, depois=dict(nome=v["nome"], login=v["login"], perfil=v["perfil"], ativo=v["ativo"], congregacoes=v["congregacoes"]))
@@ -1453,18 +1510,20 @@ def editar_usuario(id):
             c.execute("SELECT id FROM usuarios WHERE perfil='admin' AND ativo FOR UPDATE")  # serializa mudanças de administradores
             alvo = c.execute("SELECT login FROM usuarios WHERE id=%s AND perfil <> 'membro'", (id,)).fetchone()
             if not alvo: return jsonify(erro="Usuário não encontrado."), 404
-            if alvo["login"].lower() == LOGIN.lower() and id != session["uid"]:   # conta de suporte técnico (ADMIN_LOGIN): só o titular altera
+            if eh_login_suporte(alvo["login"]) and id != session["uid"]:   # conta de suporte técnico (SUPORTE_LOGIN): só o titular altera
                 audit(c, "alteracao_conta_tecnica_negada", "usuarios", id, resultado="negado")
                 msg = "Esta é a conta de suporte técnico do sistema. Somente o próprio titular pode alterá-la."
                 return jsonify(erro=msg, erros=[dict(msg=msg)]), 403
             v, erros = validar_usuario(d, c, False)
             if id == session["uid"] and (v.get("perfil") != "admin" or not v["ativo"]):
                 erros.append("Você não pode alterar o seu próprio perfil nem desativar a sua própria conta.")
+            if eh_login_suporte(alvo["login"]) != nome_reservado(v["nome"]): erros.append('O nome "Suporte técnico" é exclusivo e fixo da conta de suporte.')
+            if "senha" in v and id == session["uid"]: erros.append('Para a sua própria senha, use "Alterar minha senha".')
             if erros: return jsonify(erros=[dict(msg=m) for m in erros]), 400
             ant = c.execute("SELECT nome,perfil,ativo FROM usuarios WHERE id=%s", (id,)).fetchone()
             ant["congregacoes"] = [r["congregacao_id"] for r in c.execute("SELECT congregacao_id FROM usuario_congregacoes WHERE usuario_id=%s ORDER BY 1", (id,))]
             c.execute("UPDATE usuarios SET nome=%s,perfil=%s,ativo=%s,updated_at=now() WHERE id=%s", (v["nome"], v["perfil"], v["ativo"], id))
-            if "senha" in v: c.execute("UPDATE usuarios SET senha_hash=%s WHERE id=%s", (generate_password_hash(v["senha"]), id))   # trocar a senha NÃO desbloqueia a conta
+            if "senha" in v: c.execute("UPDATE usuarios SET senha_hash=%s,trocar_senha=true WHERE id=%s", (generate_password_hash(v["senha"]), id))   # senha provisória; trocar a senha NÃO desbloqueia a conta
             gravar_congs(c, id, v["congregacoes"])
             audit(c, "usuario_alterado", "usuarios", id, antes=ant, depois=dict(nome=v["nome"], perfil=v["perfil"], ativo=v["ativo"], congregacoes=v["congregacoes"], senha_alterada="senha" in v))
             if not c.execute("SELECT 1 FROM usuarios WHERE perfil='admin' AND ativo LIMIT 1").fetchone(): raise SemAdmin()
@@ -1488,7 +1547,7 @@ def desbloquear_usuario(id):
     motivo = (d.get("motivo") or "").strip()[:300] if isinstance(d.get("motivo"), str) else ""
     if id == session["uid"]: return jsonify(erro="Você não pode desbloquear a própria conta."), 403
     with conn() as c:
-        r = c.execute("""UPDATE usuarios SET bloqueado=false,falhas_login=0,bloqueado_ate=NULL,desbloqueado_em=now(),desbloqueado_por=%s,desbloqueado_por_nome=%s,updated_at=now()
+        r = c.execute("""UPDATE usuarios SET bloqueado=false,falhas_login=0,desbloqueado_em=now(),desbloqueado_por=%s,desbloqueado_por_nome=%s,updated_at=now()
                          WHERE id=%s AND bloqueado RETURNING login,nome,perfil,bloqueado_em,total_bloqueios""", (session["uid"], session["nome"], id)).fetchone()
         if not r: return jsonify(erro="Esta conta não está bloqueada."), 409
         audit(c, "desbloqueio_administrativo", "usuarios", id, antes=dict(bloqueado=True, bloqueado_em=r["bloqueado_em"]), depois=dict(bloqueado=False, login=r["login"], perfil=r["perfil"]), motivo=motivo or None)
@@ -2724,13 +2783,16 @@ def definir_destaque():
     return jsonify(ok=True)
 
 def trocar_senha():
+    """Troca, no servidor, a senha da conta de suporte técnico que já existe."""
     from getpass import getpass
-    pw = getpass("Nova senha do admin (mín. 8 caracteres, com letras e números): ")
+    pw = getpass("Nova senha da conta de suporte técnico (mín. 8 caracteres, com letras e números): ")
     if erro_senha(pw, LOGIN) or pw != getpass("Repita a senha: "): sys.exit((erro_senha(pw, LOGIN) or "As senhas não conferem.") + " Nada foi alterado.")
     with conn() as c:   # trocar a senha NÃO desbloqueia a conta (para isso: python app.py desbloquear <login>)
-        n = c.execute("UPDATE usuarios SET senha_hash=%s,updated_at=now() WHERE login=%s", (generate_password_hash(pw), LOGIN)).rowcount
-        if n: audit(c, "senha_alterada_servidor", "usuarios", LOGIN, motivo="Comando técnico no servidor", usuario_id=None, usuario_nome="Procedimento técnico (servidor)", perfil="admin")
-    print("Senha do admin alterada." if n else "Usuário admin não encontrado. Rode: python app.py migrate")
+        u = conta_suporte(c)
+        if u:
+            c.execute("UPDATE usuarios SET senha_hash=%s,updated_at=now() WHERE id=%s", (generate_password_hash(pw), u["id"]))
+            audit(c, "senha_alterada_servidor", "usuarios", u["login"], motivo="Comando técnico no servidor", usuario_id=None, usuario_nome="Procedimento técnico (servidor)", perfil="servidor")
+    print("Senha da conta de suporte alterada." if u else "Conta de suporte não encontrada. Confira o SUPORTE_LOGIN. Nada foi alterado.")
 
 # ---------------------------------------------------------------- BACKUP, RESTAURAÇÃO E INTEGRIDADE (linha de comando)
 # O backup é feito NO SERVIDOR/computador da instituição (nunca por download pelo navegador: ele contém todos os dados e os hashes de senha).
@@ -2831,7 +2893,7 @@ def desbloquear_cli(login):
     motivo = input("Motivo da recuperação (obrigatório): ").strip()
     if len(motivo) < 5: sys.exit("Informe o motivo. Nada foi alterado.")
     with conn() as c:
-        r = c.execute("UPDATE usuarios SET bloqueado=false,falhas_login=0,bloqueado_ate=NULL,desbloqueado_em=now(),desbloqueado_por=NULL,desbloqueado_por_nome=%s,updated_at=now() "
+        r = c.execute("UPDATE usuarios SET bloqueado=false,falhas_login=0,desbloqueado_em=now(),desbloqueado_por=NULL,desbloqueado_por_nome=%s,updated_at=now() "
                       "WHERE login=%s AND bloqueado RETURNING id,nome,perfil", ("Recuperação técnica (servidor)", login)).fetchone()
         if not r: sys.exit("Conta não encontrada ou não está bloqueada. Nada foi alterado.")
         audit(c, "desbloqueio_tecnico", "usuarios", r["id"], motivo=motivo, usuario_id=None, usuario_nome="Recuperação técnica (servidor)", perfil="servidor",
@@ -2887,6 +2949,7 @@ if __name__ == "__main__":
         elif cmd == "verificar-backup": sys.exit(0 if verificar_backup_cli(sys.argv[2] if len(sys.argv) > 2 else "") else 1)
         elif cmd == "testar-restauracao": sys.exit(0 if testar_restauracao_cli(sys.argv[2] if len(sys.argv) > 2 else "") else 1)
         elif cmd == "verificar-integridade": sys.exit(0 if verificar_integridade_cli() else 1)
+        elif cmd not in ("run", "check"): sys.exit(f"Comando desconhecido: {cmd}")
         else:
             pend, ext = pendentes()
             falta = {"unaccent", "pg_trgm"} - ext
@@ -2894,7 +2957,6 @@ if __name__ == "__main__":
             if pend: sys.exit("Migrations pendentes: " + ", ".join(pend) + "\nExecute: python app.py migrate")
             if cmd == "check": print("Conexão, extensões e migrations OK.")
             else:
-                if DEV: print("ATENÇÃO: DEV_SEM_LOGIN=1 — sistema aberto SEM senha. Use só para teste local.")
                 app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", 5000)), debug=False)
     except psycopg.OperationalError as e:
         sys.exit("Não foi possível conectar ao PostgreSQL. Verifique o serviço e a DATABASE_URL no .env.\nDetalhe: " + str(e).splitlines()[0])

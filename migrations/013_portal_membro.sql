@@ -11,7 +11,6 @@ ALTER TABLE usuarios ADD CONSTRAINT ck_usuarios_perfil CHECK (perfil IN ('admin'
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS membro_id     int REFERENCES membros(id);
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS trocar_senha  boolean NOT NULL DEFAULT false;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS falhas_login  int NOT NULL DEFAULT 0;
-ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueado_ate timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_usuarios_membro ON usuarios(membro_id) WHERE membro_id IS NOT NULL;
 -- Conta de perfil 'membro' sempre tem cadastro vinculado; as demais nunca têm.
 ALTER TABLE usuarios ADD CONSTRAINT ck_usuarios_membro CHECK ((perfil = 'membro') = (membro_id IS NOT NULL));

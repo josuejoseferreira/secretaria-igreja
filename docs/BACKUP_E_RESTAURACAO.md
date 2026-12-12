@@ -10,9 +10,9 @@
 - **Atenção — cópias de segurança antigas:** backups feitos **antes** da migration `026_fotos_sem_historico.sql` (e o histórico de recuperação do provedor, ex.: Neon) ainda contêm as fotos antigas até expirarem. O descarte vale para o banco atual; ele não reescreve cópias já feitas. Se for preciso eliminá-las também, apague esses backups conforme a política de conservação.
 
 ## Fazer o backup (no servidor ou no computador da Secretaria)
-    python app.py backup          (no Windows: duplo clique em backup_banco.bat)
+    python app.py backup
 Gera `copias_banco/secretaria_AAAAMMDD_HHMMSS.dump` + arquivo `.sha256`, com permissão restrita, e registra a operação (tela LGPD → Backup).
-- **Frequência sugerida:** diária. Agende no Agendador de Tarefas do Windows (ou `cron`) executando `backup_banco.bat`/`python app.py backup`.
+- **Frequência sugerida:** diária. Agende no Agendador de Tarefas do Windows (ou `cron`) executando `python app.py backup`.
 - **Cópia externa:** guarde uma cópia fora do computador (HD externo ou nuvem), em local com acesso restrito e **disco/pasta criptografado**. O arquivo contém dados pessoais sensíveis e hashes de senha.
 - O sistema **não apaga cópias antigas sozinho**. Defina a política de descarte junto com a de conservação (tela LGPD → Conservação).
 - Em hospedagem gerenciada (Neon/Render), mantenha também o backup do próprio provedor; confira o plano contratado (prazo e restauração pontual).
