@@ -30,7 +30,8 @@ Use um banco **vazio**.
     .\.venv\Scripts\Activate.ps1          source .venv/Scripts/activate
     python app.py migrate
 
-Cria as tabelas e a única conta automática: `suporte` ("Suporte técnico", senha `SUPORTE_PASSWORD`). As migrations **não** rodam ao iniciar o app.
+Cria as tabelas e a única conta automática: `suporte` ("Suporte técnico", senha `SUPORTE_PASSWORD`: ao menos 9 caracteres, com letras e números).
+A conta é criada pelo `migrate`, não ao iniciar o site; depois de criada, mudar a variável não muda a senha. Problemas de acesso: `python app.py diagnosticar-suporte`. As migrations **não** rodam ao iniciar o app.
 Para conferir: `python app.py check`. Um banco com contas de instalação anterior é recusado, sem alteração.
 
 ### Primeiro administrador da igreja

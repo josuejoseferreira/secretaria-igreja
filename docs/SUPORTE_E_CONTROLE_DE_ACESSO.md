@@ -25,7 +25,7 @@ O enquadramento de controlador e operador deve ser confirmado pela instituição
 - O banco recusa excluir, renomear, desativar, rebaixar ou trocar o nome dessa conta, e não aceita outro login igual em qualquer grafia.
 - Só o titular troca a senha: pela tela, ou com `python app.py senha` no servidor.
 - **Nunca é bloqueada** por senhas erradas, para que terceiros não a tranquem. A defesa é o limite por origem (5 falhas em 15 min),
-  senha de 12 caracteres ou mais e a auditoria de cada falha. Ataques vindos de muitos endereços não são impedidos só por isso: use senha longa e aleatória.
+  senha de 9 caracteres ou mais e a auditoria de cada falha. Ataques vindos de muitos endereços não são impedidos só por isso: use senha longa e aleatória.
 - Quem administra o banco, o Render, o Neon ou o GitHub pode contornar proteções da aplicação. Restrinja esses acessos.
 
 O suporte tem perfil Administrador e **consegue ver todos os dados**, inclusive sensíveis. A separação é de titularidade e proteção da conta,
@@ -40,6 +40,7 @@ não de dados visíveis. Use somente quando necessário.
 ## Credenciais
 - Senhas de 8 a 128 caracteres, com letras e números, diferentes do login. O banco guarda somente o hash (Argon2id).
 - 5 senhas erradas seguidas bloqueiam contas da igreja e de membros; 5 falhas do mesmo IP em 15 minutos recusam novas tentativas dele.
+- A senha do suporte tem no mínimo 9 caracteres, com letras e números.
 - `SUPORTE_PASSWORD` só é usada na criação da conta. Depois da instalação, apague-a do `.env` e não a cadastre no Render.
 - Guarde senhas em gerenciador de senhas. Nunca as coloque no código, no GitHub, em documentos ou mensagens.
 - Ative a verificação em duas etapas em Render, Neon e GitHub.

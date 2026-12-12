@@ -8,7 +8,7 @@ O banco antigo **não é apagado nem alterado** em nenhum passo. O banco novo co
 2. **Backup do banco antigo:** com o `.env` local apontando para ele, `python app.py backup` e `python app.py verificar-backup <arquivo>`.
 3. **No Neon**, crie um banco vazio chamado `secretaria` (Databases > New database). Copie a URL *pooled* e a URL direta, ambas com `sslmode=require`.
 4. **No computador**, no `.env`: `DATABASE_URL` (pooled do banco novo), `DATABASE_URL_DIRECT` (direta do banco novo),
-   `SUPORTE_LOGIN=suporte` e `SUPORTE_PASSWORD` (12 caracteres ou mais, exclusiva) e `SECRET_KEY`.
+   `SUPORTE_LOGIN=suporte` e `SUPORTE_PASSWORD` (9 caracteres ou mais, com letras e números) e `SECRET_KEY`.
 5. `python app.py migrate` e depois `python app.py check`. Deve aparecer *Conta de suporte técnico 'suporte' criada* e *Conexão, extensões e migrations OK*.
    Apague `SUPORTE_PASSWORD` do `.env`.
 6. Envie o código ao GitHub.
@@ -45,6 +45,18 @@ Confira no `git status` que `.env` e backups não aparecem.
 3. Criar um usuário comum com uma congregação e conferir que ele só vê essa congregação.
 4. Cadastrar um membro com foto, liberar o Portal, emitir um relatório e conferir a Auditoria.
 5. Fazer um backup do banco novo (`docs/BACKUP_E_RESTAURACAO.md`, que também trata da restauração).
+
+## Login do suporte não funciona
+`SUPORTE_PASSWORD` cadastrada no Render **não é usada no login**: ele confere a senha gravada no banco quando a conta foi criada.
+No computador, com o `.env` apontando para o mesmo banco do Render:
+
+    python app.py diagnosticar-suporte    # só lê
+
+- Conta não existe: `python app.py migrate`.
+- Senha não confere: `python app.py senha`.
+- Banco recusado pelo `migrate` por já ter contas: siga este documento com um banco vazio.
+
+Confira também o *Start Command* (com `python app.py check &&`) e `TRUST_PROXY=1`; sem ele, o limite de 5 falhas vale para todos os visitantes juntos.
 
 **Voltar atrás:** publique o commit anterior no Render e restaure o `DATABASE_URL` antigo. O banco antigo permanece como estava.
 O que tiver sido lançado no banco novo não passa para o antigo.

@@ -33,7 +33,7 @@ class Prov(DefaultJSONProvider):
 app = Flask(__name__)
 app.json = Prov(app)
 BASE = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(BASE, ".env"))
+load_dotenv(os.path.join(BASE, ".env"), encoding="utf-8-sig")   # aceita o .env salvo com BOM pelo Bloco de Notas
 def cfg(nome):
     v = os.environ.get(nome, "").strip()
     if not v: sys.exit(f"Configuração ausente: {nome}. Veja o .env.example e o README.")
@@ -118,7 +118,7 @@ def erro_senha(s, login=None):
     if not isinstance(s, str) or not 8 <= len(s) <= 128: return "A senha deve ter entre 8 e 128 caracteres."
     if not (re.search(r"[A-Za-z]", s) and re.search(r"\d", s)): return "A senha deve ter letras e números."
     if login and s.lower() == str(login).lower(): return "A senha não pode ser igual ao login."
-    if login == LOGIN and len(s) < 12: return "A senha da conta de suporte deve ter ao menos 12 caracteres."
+    if login == LOGIN and len(s) < 9: return "A senha da conta de suporte deve ter ao menos 9 caracteres."
     return None
 
 def _ip():
@@ -347,6 +347,7 @@ def login():
     msg, status = "", 200
     if request.method == "POST":
         login_ = (request.form.get("login") or "").strip()[:60]; senha = request.form.get("senha") or ""
+        if eh_login_suporte(login_): login_ = LOGIN   # "Suporte" digitado no celular é a mesma conta
         ip = _ip(); ident = login_ if LOGIN_RE.fullmatch(login_) else "(formato inválido)"   # nunca grava texto livre (poderia ser uma senha digitada no lugar errado)
         ok = desligado = membro = False; u = None
         with conn() as c:
@@ -2908,6 +2909,25 @@ def pendentes():
     todas = [os.path.basename(f) for f in sorted(glob.glob(os.path.join(BASE, "migrations", "*.sql")))]
     return [m for m in todas if m not in feitas], ext
 
+def diagnosticar_suporte_cli():
+    """Só LEITURA: mostra por que o login do suporte pode estar falhando. Nunca exibe a senha nem o hash."""
+    with conn() as c:
+        c.execute("SET TRANSACTION READ ONLY")
+        if not c.execute("SELECT to_regclass('usuarios') t").fetchone()["t"]:
+            print("O banco ainda não tem as tabelas: a instalação não foi concluída. Execute: python app.py migrate"); return False
+        u = c.execute("SELECT * FROM usuarios WHERE login=%s", (LOGIN,)).fetchone()
+    if not u:
+        print(f"A conta '{LOGIN}' NÃO existe neste banco. Ela é criada por: python app.py migrate"); return False
+    print(f"Conta '{LOGIN}' existe. Ativa: {'sim' if u['ativo'] else 'não'}. Bloqueada: {'sim' if u['bloqueado'] else 'não'}.")
+    pw = os.environ.get("SUPORTE_PASSWORD", "").strip()
+    if not pw:
+        print("SUPORTE_PASSWORD não está definida aqui; a senha não foi conferida."); return False
+    ok = check_password_hash(u["senha_hash"], pw)
+    print("SUPORTE_PASSWORD confere com a senha gravada." if ok else
+          "SUPORTE_PASSWORD NÃO confere com a senha gravada. A variável só vale na criação da conta; para definir outra senha: python app.py senha")
+    if len(pw) > 1 and pw[0] == pw[-1] and pw[0] in "\"'": print("Atenção: o valor começa e termina com aspas, que fazem parte da senha.")
+    return ok
+
 def verificar_fotos_cli():
     """Só LEITURA: mostra o que a migration 026 (fotos sem histórico) descartará e se há algum impedimento. Rode antes de migrar."""
     with conn() as c:
@@ -2941,6 +2961,7 @@ if __name__ == "__main__":
             try: init_db(confirmar_descarte_fotos="--confirmar-descarte-fotos" in sys.argv)
             except psycopg.errors.RaiseException as e: sys.exit("Migration interrompida (nada foi alterado):\n" + (e.diag.message_primary or str(e)))
             print("Migrations aplicadas.")
+        elif cmd == "diagnosticar-suporte": sys.exit(0 if diagnosticar_suporte_cli() else 1)
         elif cmd == "senha":
             trocar_senha()
         elif cmd == "desbloquear":
@@ -2955,7 +2976,9 @@ if __name__ == "__main__":
             falta = {"unaccent", "pg_trgm"} - ext
             if falta: sys.exit("Extensões ausentes no servidor PostgreSQL: " + ", ".join(sorted(falta)))
             if pend: sys.exit("Migrations pendentes: " + ", ".join(pend) + "\nExecute: python app.py migrate")
-            if cmd == "check": print("Conexão, extensões e migrations OK.")
+            with conn() as c: existe = conta_suporte(c)
+            if not existe: sys.exit(f"A conta '{LOGIN}' não existe neste banco.\nExecute: python app.py migrate")
+            if cmd == "check": print("Conexão, extensões, migrations e conta de suporte OK.")
             else:
                 app.run(host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", 5000)), debug=False)
     except psycopg.OperationalError as e:

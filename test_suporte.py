@@ -47,10 +47,26 @@ print("== Variáveis ==")
 zerar()
 for v in ("", "admin", "outro"):
     r = cli("migrate", SUPORTE_LOGIN=v); t(f"não instala com SUPORTE_LOGIN={v!r}", r.returncode != 0 and "SUPORTE_LOGIN" in r.stderr)
-for v in ("", "curta1", "somenteletras", "Curta-1234"):
+for v in ("", "abcd1234", "somenteletras", "123456789"):
     r = cli("migrate", SUPORTE_PASSWORD=v)
     t(f"não instala com SUPORTE_PASSWORD={v!r}", r.returncode != 0 and "SUPORTE_PASSWORD" in r.stderr, r.stderr[-200:])
 t("instalação que falha não deixa nada no banco", q("SELECT to_regclass('usuarios') t")[0]["t"] is None)
+
+t("regra do suporte: 8 não, 9 sim; sem letras ou sem números não",
+  [A.erro_senha(x, "suporte") is None for x in ("abcd1234", "abcde1234", "abcdefghi", "123456789", "abcde1234567890")] == [False, True, False, False, True])
+r = cli("migrate", SUPORTE_PASSWORD="abcde1234"); t("instala com senha de 9 caracteres", r.returncode == 0, r.stderr[-300:])
+t("autentica com as credenciais configuradas (também 'Suporte')", entrar("suporte", "abcde1234", "10.1.0.1")[1] and entrar("Suporte", "abcde1234", "10.1.0.2")[1])
+t("rejeita senha e login errados", not entrar("suporte", "abcde1235", "10.1.0.3")[1] and not entrar("admin", "abcde1234", "10.1.0.4")[1])
+t("check aceita a instalação completa", cli("check").returncode == 0)
+h = contas()[0]["senha_hash"]
+r = cli("diagnosticar-suporte", SUPORTE_PASSWORD="abcde1234"); t("diagnóstico: senha confere", r.returncode == 0 and "abcde1234" not in r.stdout, r.stdout + r.stderr)
+r = cli("diagnosticar-suporte", SUPORTE_PASSWORD="outra-1234"); t("diagnóstico: senha diferente é apontada", r.returncode == 1 and "NÃO confere" in r.stdout)
+cli("migrate", SUPORTE_PASSWORD="outra-1234"); t("conta e senha existentes são preservadas", len(contas()) == 1 and contas()[0]["senha_hash"] == h)
+with psycopg.connect(URL, autocommit=True) as c: c.execute("TRUNCATE usuarios CASCADE")
+r = cli("check"); t("check falha claramente sem a conta de suporte", r.returncode != 0 and "não existe" in r.stderr, r.stderr)
+for v in ("DATABASE_URL", "SECRET_KEY", "SUPORTE_LOGIN"):
+    r = cli("check", **{v: ""}); t(f"sem {v}: erro claro", r.returncode != 0 and v in r.stderr, r.stderr[-200:])
+zerar()
 
 print("== Instalação nova ==")
 r = cli("migrate"); t("python app.py migrate conclui", r.returncode == 0, r.stderr[-400:])
