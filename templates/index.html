@@ -392,11 +392,11 @@
 {% if admin %}<section id="au" hidden aria-labelledby="h-au">
   <div class="ph-page"><div class="ph-t"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-shield"/></svg></span><div><h1 id="h-au">Auditoria</h1><p class="s">Registro permanente de logins, bloqueios, alterações, consultas e impressões. Não pode ser alterado nem apagado.</p></div></div></div>
   <div id="aue" class="alert" role="alert"></div>
-  <div class="card" id="alr"><h2 class="card-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Alertas de segurança (últimas 24 horas)</h2><p class="s" id="alrt">Carregando…</p></div>
+  <div class="card" id="alr"><h2 class="card-h"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Alertas de segurança (últimas 24 horas)</h2><p class="s" id="alrt">Clique em Consultar para ver os alertas.</p></div>
   <div class="card flush">
     <div class="bar-f"><input id="auo" placeholder="Operação (ex.: login, membro, desbloqueio)" aria-label="Operação"><input id="auu" placeholder="Usuário ou registro" aria-label="Usuário ou registro"><input id="aud" type="date" aria-label="De"><input id="aua" type="date" aria-label="Até">
       <select id="aur" aria-label="Resultado"><option value="">Todos os resultados</option><option value="sucesso">Sucesso</option><option value="falha">Falha</option><option value="negado">Negado</option></select><button type="button" class="p" id="aub">Consultar</button></div>
-    <div class="t"><table class="rt"><thead><tr><th>Data e hora</th><th>Usuário</th><th>Perfil</th><th>Operação</th><th>Registro</th><th>Resultado</th><th>Detalhes</th></tr></thead><tbody id="aut"></tbody></table></div>
+    <div class="t"><table class="rt"><thead><tr><th>Data e hora</th><th>Usuário</th><th>Perfil</th><th>Operação</th><th>Entidade</th><th>Registro</th><th>Resultado</th><th>Detalhes</th></tr></thead><tbody id="aut"><tr><td colspan="8" class="s">Defina os filtros e clique em Consultar.</td></tr></tbody></table></div>
     <div class="pg"><span id="aui" class="s"></span><div class="pgn"><button type="button" id="aup" aria-label="Página anterior">‹</button><button type="button" id="aun" aria-label="Próxima página">›</button></div></div>
   </div>
 </section>{% endif %}
@@ -462,7 +462,7 @@ window.addEventListener('resize',()=>{if(innerWidth>900&&side.classList.contains
 const NOMES={home:'Início',oc:'Ocorrências',mb:'Membros',cart:'Carteirinhas',an:'Aniversariantes',ag:'Agenda',rl:'Relatórios',cg:'Congregações',us:'Usuários',fp:'Fichas do Portal',lg:'LGPD',au:'Auditoria',cf:'Configuração',pf:'Meu perfil',mf:'Cadastro de membro'};
 const CFG=['cf','us','cg'];
 function show(v){if(!ADMIN&&['cg','cf','us','cart'].includes(v))v='home';
- if(v!='mf'&&MF.dirty&&!$('#mf').hidden){ask('Descartar alterações?','Há alterações não salvas neste cadastro. Se você sair agora, elas serão perdidas.','Sim, descartar',()=>{MF.dirty=false;show(v)});menu(false);return}['home','oc','mb','cart','mf','an','ag','rl','cg','cf','us','fp','lg','au','pf'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=i!=v});$('#bc').innerHTML=v=='home'?'':`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}${v=='us'||v=='cg'?`<a href="#" data-v="cf">${NOMES.cf}</a>${ico('chev-r')}`:''}<span>${NOMES[v]}</span>`;if(ADMIN){$('#cftop').hidden=!CFG.includes(v);document.querySelectorAll('#cftop [data-v]').forEach(t=>t.setAttribute('aria-selected',t.dataset.v==v))}document.querySelectorAll('.menu a[data-v]').forEach(a=>{const on=a.dataset.v==(v=='mf'?'mb':CFG.includes(v)?'cf':v);a.classList.toggle('on',on);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});menu(false);window.scrollTo(0,0);if(v=='home'){painel();agHome()}if(v=='oc'){lista();ocKpi()}if(v=='mb'){membros(1);mbKpi()}if(v=='cart')cartCarrega();if(v=='an'){if(!ANIV_INI){ANIV_INI=true;$('#ames').value=String(new Date().getMonth()+1)}anivers();anKpi()}if(v=='pf')perfil();if(v=='ag')agenda();if(v=='rl'){if(!REL_INI){REL_INI=true;relPadrao()}relatorio()}if(v=='cg')congs();if(v=='cf')config();if(v=='us')usuarios();if(v=='au')auditoria();if(v=='fp')fpAba('fi');if(v=='lg')lgpd()}
+ if(v!='mf'&&MF.dirty&&!$('#mf').hidden){ask('Descartar alterações?','Há alterações não salvas neste cadastro. Se você sair agora, elas serão perdidas.','Sim, descartar',()=>{MF.dirty=false;show(v)});menu(false);return}['home','oc','mb','cart','mf','an','ag','rl','cg','cf','us','fp','lg','au','pf'].forEach(i=>{const e=$('#'+i);if(e)e.hidden=i!=v});$('#bc').innerHTML=v=='home'?'':`<a href="#" data-v="home">${NOMES.home}</a>${ico('chev-r')}${v=='us'||v=='cg'?`<a href="#" data-v="cf">${NOMES.cf}</a>${ico('chev-r')}`:''}<span>${NOMES[v]}</span>`;if(ADMIN){$('#cftop').hidden=!CFG.includes(v);document.querySelectorAll('#cftop [data-v]').forEach(t=>t.setAttribute('aria-selected',t.dataset.v==v))}document.querySelectorAll('.menu a[data-v]').forEach(a=>{const on=a.dataset.v==(v=='mf'?'mb':CFG.includes(v)?'cf':v);a.classList.toggle('on',on);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});menu(false);window.scrollTo(0,0);if(v=='home'){painel();agHome()}if(v=='oc'){lista();ocKpi()}if(v=='mb'){membros(1);mbKpi()}if(v=='cart')cartCarrega();if(v=='an'){if(!ANIV_INI){ANIV_INI=true;$('#ames').value=String(new Date().getMonth()+1)}anivers();anKpi()}if(v=='pf')perfil();if(v=='ag')agenda();if(v=='rl'){if(!REL_INI){REL_INI=true;relPadrao()}relatorio()}if(v=='cg')congs();if(v=='cf')config();if(v=='us')usuarios();if(v=='fp')fpAba('fi');if(v=='lg')lgpd()}
 document.querySelectorAll('.menu a[data-v]').forEach(a=>a.onclick=e=>{e.preventDefault();show(a.dataset.v)});
 if(ADMIN)document.querySelectorAll('#cftop [data-v]').forEach(t=>t.onclick=()=>show(t.dataset.v));
 $('#bc').onclick=e=>{const a=e.target.closest('a[data-v]');if(a){e.preventDefault();show(a.dataset.v)}};
@@ -1021,14 +1021,24 @@ async function fichaAbrir(id){const r=await api('/api/portal/fichas/'+id);if(!r.
  $('#fpx').onclick=close}
 if(ADMIN){$('#fps').onchange=()=>fichas();$('#fpt').onclick=e=>{const b=e.target.closest('button[data-fp]');if(b)(b.dataset.fs=='pendente'?fichaConferir:fichaAbrir)(+b.dataset.fp)}}
 /* ===== Auditoria (somente administrador) ===== */
-let AU={p:1,t:0,por:50};
+let AU={p:1,t:0,por:50,q:null,teto:0};
 async function alertasSeg(){const r=await api('/api/seguranca/alertas');if(!r.ok){$('#alrt').textContent='Não foi possível carregar os alertas.';return}const a=r.j;$('#alrt').innerHTML=`<b>${a.contas_bloqueadas_agora}</b> conta(s) bloqueada(s) agora · <b>${a.bloqueios}</b> bloqueio(s) · <b>${a.falhas_login}</b> senha(s) incorreta(s) no login · <b>${a.portal_falhas}</b> tentativa(s) errada(s) no Portal do Membro · <b>${a.origens_limitadas}</b> origem(ns) travada(s) por excesso de tentativas · <b>${a.origens_com_falha}</b> origem(ns) com falhas`}
-async function auditoria(p){if(p)AU.p=p;if(!p||p==1)alertasSeg();const q=new URLSearchParams({pagina:AU.p,por:AU.por,operacao:$('#auo').value,usuario:$('#auu').value,de:$('#aud').value,ate:$('#aua').value,resultado:$('#aur').value});
- const r=await fetch('/api/auditoria?'+q);if(r.status==423){location='/destravar';return}if(r.status==401){location='/login';return}if(!r.ok){$('#aue').textContent='Não foi possível carregar a auditoria.';return}$('#aue').textContent='';
- AU.t=+r.headers.get('X-Total-Count')||0;const L=await r.json();
- $('#aut').innerHTML=L.map(x=>`<tr><td data-label="Data e hora">${H(new Date(x.created_at).toLocaleString('pt-BR'))}</td><td data-label="Usuário">${H(x.usuario_nome||'–')}</td><td data-label="Perfil">${H(x.perfil||'–')}</td><td data-label="Operação">${H(x.operacao)}</td><td data-label="Registro">${H((x.entidade||'')+(x.registro_id?' #'+x.registro_id:''))}</td><td data-label="Resultado">${H(x.resultado)}</td><td data-label="Detalhes">${H([x.motivo,x.depois?JSON.stringify(x.depois):'',x.ip?'IP '+x.ip:''].filter(Boolean).join(' · ')).slice(0,400)}</td></tr>`).join('');
- const ini=AU.t?(AU.p-1)*AU.por+1:0;$('#aui').textContent=AU.t?`${ini}–${Math.min(AU.p*AU.por,AU.t)} de ${AU.t}`:'Nenhum registro encontrado.';$('#aup').disabled=AU.p<=1;$('#aun').disabled=AU.p*AU.por>=AU.t}
-if(ADMIN){$('#aub').onclick=()=>auditoria(1);$('#aup').onclick=()=>auditoria(AU.p-1);$('#aun').onclick=()=>auditoria(AU.p+1)}
+const audAviso=t=>{$('#aut').innerHTML=`<tr><td colspan="8" class="s">${t}</td></tr>`};
+const audBotoes=ocupado=>{$('#aub').disabled=ocupado;$('#aup').disabled=ocupado||AU.p<=1;$('#aun').disabled=ocupado||AU.p*AU.por>=AU.t};
+/* sem p = nova consulta (botão Consultar); com p = outra página da mesma consulta, com os mesmos filtros */
+async function auditoria(p){
+ if(!p){AU.q={operacao:$('#auo').value,usuario:$('#auu').value,de:$('#aud').value,ate:$('#aua').value,resultado:$('#aur').value};AU.p=1;AU.t=0;AU.teto=0;alertasSeg()}else AU.p=p;
+ audBotoes(true);audAviso('Consultando…');$('#aui').textContent='';$('#aue').textContent='';
+ try{const r=await fetch('/api/auditoria?'+new URLSearchParams({...AU.q,pagina:AU.p,por:AU.por,ate_id:AU.teto}));
+  if(r.status==423){location='/destravar';return}if(r.status==401){location='/login';return}if(!r.ok)throw 0;
+  const L=await r.json();if(r.headers.has('X-Total-Count')){AU.t=+r.headers.get('X-Total-Count');AU.teto=+r.headers.get('X-Audit-Teto')}
+  if(!L.length)audAviso('Nenhum registro encontrado.');else $('#aut').innerHTML=L.map(x=>`<tr><td data-label="Data e hora">${H(new Date(x.created_at).toLocaleString('pt-BR'))}</td><td data-label="Usuário">${H(x.usuario_nome||'–')}</td><td data-label="Perfil">${H(x.perfil||'–')}</td><td data-label="Operação">${H(x.operacao)}</td><td data-label="Entidade">${H(x.entidade||'–')}</td><td data-label="Registro">${H(x.registro_id||'–')}</td><td data-label="Resultado">${H(x.resultado)}</td><td data-label="Detalhes"><button type="button" data-aud="${x.id}">Ver</button></td></tr>`).join('');
+  $('#aui').textContent=AU.t?`${(AU.p-1)*AU.por+1}–${Math.min(AU.p*AU.por,AU.t)} de ${AU.t}`:''}
+ catch(e){AU.t=0;AU.teto=0;audAviso('Não foi possível carregar a auditoria. Clique em Consultar para tentar novamente.')}
+ audBotoes(false)}
+async function audDetalhe(b){b.disabled=true;const r=await api('/api/auditoria/'+b.dataset.aud);if(!r.ok){b.disabled=false;return}const x=r.j;
+ b.parentNode.textContent=[x.motivo,x.depois?JSON.stringify(x.depois):'',x.ip?'IP '+x.ip:''].filter(Boolean).join(' · ').slice(0,400)||'–'}
+if(ADMIN){$('#aub').onclick=()=>auditoria();$('#aup').onclick=()=>auditoria(AU.p-1);$('#aun').onclick=()=>auditoria(AU.p+1);$('#aut').onclick=e=>{const b=e.target.closest('[data-aud]');if(b)audDetalhe(b)};audBotoes(false)}
 /* ===== AGENDA: semana, eventos, aniversariantes, Datashow ===== */
 let AG={sem:null,dados:null,ev:[],an:null,cong:''};
 /* congregação escolhida na Agenda: '' = todas as liberadas ao usuário · '0' = compromissos antigos, sem congregação (só administrador) · 'n' = congregação n */

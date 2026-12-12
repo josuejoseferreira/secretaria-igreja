@@ -1864,21 +1864,37 @@ def alertas_seguranca():
 @app.get("/api/auditoria")
 @so_admin
 def api_auditoria():
+    """Uma página da auditoria, só leitura. Sem ate_id é uma consulta nova: conta o total e fixa o teto;
+    ao paginar, o teto evita que eventos novos desloquem as linhas e que o total seja recontado."""
     a = request.args; w, p = [], []
     if a.get("operacao"): w.append("operacao ILIKE %s"); p.append("%" + a["operacao"].strip() + "%")
     if a.get("usuario"): w.append("(usuario_nome ILIKE %s OR registro_id ILIKE %s)"); p += ["%" + a["usuario"].strip() + "%"] * 2
     if a.get("resultado") in ("sucesso", "falha", "negado"): w.append("resultado=%s"); p.append(a["resultado"])
     de, ate = parse_data(a.get("de")), parse_data(a.get("ate"))
-    if de: w.append("(created_at AT TIME ZONE 'America/Sao_Paulo')::date >= %s"); p.append(de)
-    if ate: w.append("(created_at AT TIME ZONE 'America/Sao_Paulo')::date <= %s"); p.append(ate)
+    # a conversão de fuso fica no valor, não na coluna, para o índice de created_at ser usado
+    if de: w.append("created_at >= (%s::date::timestamp AT TIME ZONE 'America/Sao_Paulo')"); p.append(de)
+    if ate: w.append("created_at < ((%s::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')"); p.append(ate)
     por = min(max(_int(a.get("por"), 50), 1), 200); pag = max(_int(a.get("pagina"), 1), 1)
-    cond = (" WHERE " + " AND ".join(w)) if w else ""
+    teto, total = _int(a.get("ate_id")), None
     with conn() as c:
-        total = c.execute("SELECT count(*) n FROM auditoria" + cond, p).fetchone()["n"]
-        rows = c.execute("SELECT id,created_at,usuario_nome,perfil,ip,operacao,entidade,registro_id,antes,depois,motivo,resultado FROM auditoria" + cond +
-                         f" ORDER BY created_at DESC,id DESC LIMIT {por} OFFSET {(pag - 1) * por}", p).fetchall()
-    resp = jsonify(rows); resp.headers["X-Total-Count"] = str(total)
+        nova = teto <= 0
+        if nova: teto = c.execute("SELECT coalesce(max(id),0) n FROM auditoria").fetchone()["n"]
+        w.append("id <= %s"); p.append(teto)
+        cond = " WHERE " + " AND ".join(w)
+        if nova: total = c.execute("SELECT count(*) n FROM auditoria" + cond, p).fetchone()["n"]
+        rows = c.execute("SELECT id,created_at,usuario_nome,perfil,operacao,entidade,registro_id,resultado FROM auditoria" + cond +
+                         " ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s", p + [por, (pag - 1) * por]).fetchall()
+    resp = jsonify(rows)
+    if nova: resp.headers["X-Total-Count"] = str(total); resp.headers["X-Audit-Teto"] = str(teto)
     return resp
+
+@app.get("/api/auditoria/<int:id>")
+@so_admin
+def api_auditoria_detalhe(id):
+    """Detalhes de um registro, lidos somente quando o administrador pede."""
+    with conn() as c:
+        r = c.execute("SELECT motivo,depois,ip FROM auditoria WHERE id=%s", (id,)).fetchone()
+    return jsonify(r) if r else (jsonify(erro="Registro não encontrado."), 404)
 
 # ---------------------------------------------------------------- PORTAL DO MEMBRO
 # O membro (conta de perfil "membro") só enxerga e altera o PRÓPRIO cadastro. O vínculo conta -> cadastro vem do banco
