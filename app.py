@@ -4,6 +4,7 @@ import psycopg, psycopg.conninfo
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from markupsafe import Markup, escape
 from flask import Flask, request, jsonify, session, redirect, render_template, g, Response, has_request_context
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash as _scrypt_hash, check_password_hash as _scrypt_check
@@ -206,7 +207,7 @@ def auth():
     # de alguém vale já na próxima requisição dele.
     congs, membro_ok = [], False
     with conn() as c:
-        u = c.execute("SELECT id,nome,perfil,ativo,senha_hash,membro_id,trocar_senha,bloqueado FROM usuarios WHERE id=%s", (session["uid"],)).fetchone()
+        u = c.execute("SELECT id,nome,login,perfil,ativo,senha_hash,membro_id,trocar_senha,bloqueado FROM usuarios WHERE id=%s", (session["uid"],)).fetchone()
         if u and u["ativo"] and u["perfil"] == "membro":
             # conta de membro: o acesso precisa estar ATIVO e o cadastro vinculado não pode ter sido excluído (revogar vale na hora)
             membro_ok = bool(c.execute("SELECT 1 FROM membro_acesso a JOIN membros m ON m.id=a.membro_id WHERE a.usuario_id=%s AND a.membro_id=%s AND a.situacao='ativo' AND m.excluido_em IS NULL",
@@ -221,6 +222,7 @@ def auth():
     g.congs = None if g.admin else congs   # None = todas; lista = somente essas congregações
     g.membro_id = u["membro_id"] if u["perfil"] == "membro" else None   # vem do BANCO, nunca do navegador
     g.trocar_senha = bool(u["trocar_senha"])
+    g.login = u["login"]   # identificação na tela; lida do banco a cada requisição, então renomear vale na hora
     g.perfil = u["perfil"]
     session["nome"] = u["nome"]
     # Inatividade: 15 minutos sem uso bloqueiam a sessão; só a senha reabre. O servidor decide (o navegador só avisa).
@@ -413,11 +415,11 @@ def destravar():
     elif not session.get("travada"):
         session["travada"] = True; audit(None, "sessao_travada", "usuarios", session["uid"], motivo="Bloqueio manual/inatividade no navegador")
     with conn() as c: conta = c.execute("SELECT login FROM usuarios WHERE id=%s", (session["uid"],)).fetchone()   # identifica a conta para o gerenciador de senhas
-    return render_template("login.html", csrf=csrf(), msg=msg, travada=True, login_usuario=conta["login"] if conta else "", nome=session.get("nome", ""), acao="/destravar"), (429 if msg == MSG_LOGIN else 200)
+    return render_template("login.html", csrf=csrf(), msg=msg, travada=True, login_usuario=conta["login"] if conta else "", nome=conta["login"] if conta else "", acao="/destravar"), (429 if msg == MSG_LOGIN else 200)
 
 @app.route("/")
 def index():
-    return render_template("index.html", usuario=session["nome"], csrf=csrf(), admin=g.admin)
+    return render_template("index.html", usuario=g.login, csrf=csrf(), admin=g.admin)
 
 @app.route("/minha-senha", methods=["GET", "POST"])
 def minha_senha():
@@ -1224,7 +1226,7 @@ def imprimir_aniversariantes():
     audit(None, "relatorio_impresso", "aniversariantes", None, depois=a.to_dict())
     grupos = [(MESES[k - 1] if len({r["mes"] for r in rows}) > 1 else None, list(g)) for k, g in groupby(rows, key=lambda r: r["mes"])]
     return render_template("aniversariantes_imprimir.html", grupos=grupos, total=len(rows), consulta=texto_consulta(a), congregacao=cong,
-                           nome=(a.get("nome") or "").strip(), emitido=datetime.now().strftime("%d/%m/%Y %H:%M"), usuario=session.get("nome", ""))
+                           nome=(a.get("nome") or "").strip(), emitido=datetime.now().strftime("%d/%m/%Y %H:%M"), usuario=g.login)
 
 # ===================== CONFIGURAÇÃO: FAIXAS ETÁRIAS E RESUMO DOS MEMBROS =====================
 FAIXAS = [("crianca", "Crianças"), ("adolescente", "Adolescentes"), ("jovem", "Jovens"), ("adulto", "Adultos"), ("idoso", "Idosos")]
@@ -1433,11 +1435,17 @@ def imprimir_comparativo():
     r, erro = relatorio_comparativo(request.args)
     if erro: return erro, 400
     audit(None, "relatorio_impresso", "comparativo", None, depois=request.args.to_dict())
-    return render_template("relatorio_comparativo_imprimir.html", r=r, emitido=datetime.now().strftime("%d/%m/%Y %H:%M"), usuario=session.get("nome", ""))
+    return render_template("relatorio_comparativo_imprimir.html", r=r, emitido=datetime.now().strftime("%d/%m/%Y %H:%M"), usuario=g.login)
 
 # ===================== USUÁRIOS E PERMISSÕES (somente administrador) =====================
 PERFIS = ("admin", "usuario")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9._-]{3,40}$")
+@app.template_filter("quebra")
+def quebra_login(t):
+    """Permite quebrar um login longo depois de ponto, hífen ou sublinhado, sem cortar as partes."""
+    return Markup(re.sub(r"([._-])", r"\1<wbr>", str(escape(t))))
+
+MSG_LOGIN_EM_USO = "Este login já está em uso por outro usuário. Escolha outro."
 
 class SemAdmin(Exception): pass
 
@@ -1509,7 +1517,7 @@ def editar_usuario(id):
     try:
         with conn() as c:
             c.execute("SELECT id FROM usuarios WHERE perfil='admin' AND ativo FOR UPDATE")  # serializa mudanças de administradores
-            alvo = c.execute("SELECT login FROM usuarios WHERE id=%s AND perfil <> 'membro'", (id,)).fetchone()
+            alvo = c.execute("SELECT login FROM usuarios WHERE id=%s AND perfil <> 'membro' FOR UPDATE", (id,)).fetchone()
             if not alvo: return jsonify(erro="Usuário não encontrado."), 404
             if eh_login_suporte(alvo["login"]) and id != session["uid"]:   # conta de suporte técnico (SUPORTE_LOGIN): só o titular altera
                 audit(c, "alteracao_conta_tecnica_negada", "usuarios", id, resultado="negado")
@@ -1520,16 +1528,33 @@ def editar_usuario(id):
                 erros.append("Você não pode alterar o seu próprio perfil nem desativar a sua própria conta.")
             if eh_login_suporte(alvo["login"]) != nome_reservado(v["nome"]): erros.append('O nome "Suporte técnico" é exclusivo e fixo da conta de suporte.')
             if "senha" in v and id == session["uid"]: erros.append('Para a sua própria senha, use "Alterar minha senha".')
+            antigo = alvo["login"]
+            novo = str(d["login"] or "").strip() if "login" in d else antigo
+            if novo != antigo:
+                problema = None
+                if eh_login_suporte(antigo): problema = "O login da conta de suporte é fixo e não pode ser alterado."
+                elif not novo: problema = "Informe o login."
+                elif not LOGIN_RE.fullmatch(novo): problema = "Login inválido: use de 3 a 40 letras, números, ponto, hífen ou sublinhado."
+                elif eh_login_suporte(novo) or novo.lower() in LOGINS_RESERVADOS: problema = "Este login é reservado. Escolha outro."
+                elif c.execute("SELECT 1 FROM usuarios WHERE lower(login)=lower(%s) AND id<>%s", (novo, id)).fetchone(): problema = MSG_LOGIN_EM_USO
+                if problema:
+                    erros.append(problema)
+                    audit(c, "login_alterado", "usuarios", id, antes=dict(login=antigo), depois=dict(login=novo[:40]), motivo=problema, resultado="negado")
             if erros: return jsonify(erros=[dict(msg=m) for m in erros]), 400
             ant = c.execute("SELECT nome,perfil,ativo FROM usuarios WHERE id=%s", (id,)).fetchone()
             ant["congregacoes"] = [r["congregacao_id"] for r in c.execute("SELECT congregacao_id FROM usuario_congregacoes WHERE usuario_id=%s ORDER BY 1", (id,))]
             c.execute("UPDATE usuarios SET nome=%s,perfil=%s,ativo=%s,updated_at=now() WHERE id=%s", (v["nome"], v["perfil"], v["ativo"], id))
+            if novo != antigo:
+                c.execute("UPDATE usuarios SET login=%s WHERE id=%s", (novo, id))
+                audit(c, "login_alterado", "usuarios", id, antes=dict(login=antigo), depois=dict(login=novo))
             if "senha" in v: c.execute("UPDATE usuarios SET senha_hash=%s,trocar_senha=true WHERE id=%s", (generate_password_hash(v["senha"]), id))   # senha provisória; trocar a senha NÃO desbloqueia a conta
             gravar_congs(c, id, v["congregacoes"])
             audit(c, "usuario_alterado", "usuarios", id, antes=ant, depois=dict(nome=v["nome"], perfil=v["perfil"], ativo=v["ativo"], congregacoes=v["congregacoes"], senha_alterada="senha" in v))
             if not c.execute("SELECT 1 FROM usuarios WHERE perfil='admin' AND ativo LIMIT 1").fetchone(): raise SemAdmin()
     except SemAdmin:
         return jsonify(erros=[dict(msg="O sistema precisa ter ao menos um administrador ativo.")]), 400
+    except psycopg.errors.UniqueViolation:   # outro administrador gravou o mesmo login no mesmo instante
+        return jsonify(erros=[dict(msg=MSG_LOGIN_EM_USO)]), 400
     return jsonify(ok=True)
 
 @app.get("/api/usuarios/bloqueados")
@@ -1868,7 +1893,8 @@ def api_auditoria():
     ao paginar, o teto evita que eventos novos desloquem as linhas e que o total seja recontado."""
     a = request.args; w, p = [], []
     if a.get("operacao"): w.append("operacao ILIKE %s"); p.append("%" + a["operacao"].strip() + "%")
-    if a.get("usuario"): w.append("(usuario_nome ILIKE %s OR registro_id ILIKE %s)"); p += ["%" + a["usuario"].strip() + "%"] * 2
+    if a.get("usuario"):
+        w.append("(usuario_nome ILIKE %s OR registro_id ILIKE %s OR usuario_id IN (SELECT id FROM usuarios WHERE login ILIKE %s))"); p += ["%" + a["usuario"].strip() + "%"] * 3
     if a.get("resultado") in ("sucesso", "falha", "negado"): w.append("resultado=%s"); p.append(a["resultado"])
     de, ate = parse_data(a.get("de")), parse_data(a.get("ate"))
     # a conversão de fuso fica no valor, não na coluna, para o índice de created_at ser usado
@@ -1882,7 +1908,9 @@ def api_auditoria():
         w.append("id <= %s"); p.append(teto)
         cond = " WHERE " + " AND ".join(w)
         if nova: total = c.execute("SELECT count(*) n FROM auditoria" + cond, p).fetchone()["n"]
-        rows = c.execute("SELECT id,created_at,usuario_nome,perfil,operacao,entidade,registro_id,resultado FROM auditoria" + cond +
+        # exibe o login atual de quem agiu (o registro gravado não é alterado); sem conta vinculada, vale o que foi gravado
+        rows = c.execute("SELECT id,created_at,COALESCE((SELECT login FROM usuarios u WHERE u.id=auditoria.usuario_id),usuario_nome) usuario_nome,"
+                         "perfil,operacao,entidade,registro_id,resultado FROM auditoria" + cond +
                          " ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s", p + [por, (pag - 1) * por]).fetchall()
     resp = jsonify(rows)
     if nova: resp.headers["X-Total-Count"] = str(total); resp.headers["X-Audit-Teto"] = str(teto)

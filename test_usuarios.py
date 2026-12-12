@@ -62,12 +62,50 @@ with A.conn() as c:   # conta que já existia antes, sem a marca
 velho, ok = entrar("antigo", "Antiga-12345")
 t("usuário antigo entra normalmente", ok and velho.get("/").status_code == 200)
 
-print("== Nomes na interface ==")
+print("== Alteração de login pelo administrador ==")
+LONGO = "maximiliano.albuquerque_vasconcelos-01"
+def editar(c, alvo, login, nome=NOME, perfil="admin"):
+    return c.put(f"/api/usuarios/{alvo}", json=dict(nome=nome, login=login, perfil=perfil, ativo=True, congregacoes=[]), headers={"X-CSRF-Token": csrf(c)})
+def conta(i): return q("SELECT login,nome,senha_hash,perfil,ativo,trocar_senha FROM usuarios WHERE id=%s", (i,))[0]
+sup, _ = entrar("suporte", SENHA)
+historico = q("SELECT * FROM auditoria ORDER BY id")
+antes = conta(uid)
+alvo_sessao, _ = entrar("novo.usuario", NOVA)
+r = editar(sup, uid, LONGO); depois = conta(uid)
+t("administrador altera o login", r.status_code == 200 and depois["login"] == LONGO, r.get_data(as_text=True))
+t("senha, nome, perfil e situação não mudam", {k: v for k, v in antes.items() if k != "login"} == {k: v for k, v in depois.items() if k != "login"})
+t("sessão do usuário renomeado continua válida", alvo_sessao.get("/api/meta").status_code == 200)
+t("novo login entra; o antigo não", entrar(LONGO, NOVA)[1] and not entrar("novo.usuario", NOVA)[1])
+for rotulo, valor in (("duplicado", "antigo"), ("duplicado com maiúsculas", "ANTIGO"), ("vazio", "  "), ("reservado", "admin"), ("do suporte", "suporte"), ("com espaço", "joao silva")):
+    r = editar(sup, uid, valor); t(f"login {rotulo} é recusado", r.status_code == 400 and conta(uid)["login"] == LONGO, r.get_data(as_text=True))
+t("mensagem clara de login em uso", "já está em uso" in editar(sup, uid, "antigo").get_json()["erros"][0]["msg"])
+t("manter o próprio login não é duplicidade", editar(sup, uid, LONGO).status_code == 200)
+eu_mesmo, _ = entrar(LONGO, NOVA)
+t("altera o próprio login sem novo acesso", editar(eu_mesmo, uid, "maria.nova").status_code == 200 and eu_mesmo.get("/api/usuarios").status_code == 200
+  and "maria.<wbr>nova" in eu_mesmo.get("/").get_data(as_text=True))
+editar(eu_mesmo, uid, LONGO)
+sid = q("SELECT id FROM usuarios WHERE login='suporte'")[0]["id"]
+t("outro administrador não altera o suporte", editar(eu_mesmo, sid, "outro", "Suporte técnico").status_code == 403)
+t("o titular não renomeia o suporte", editar(sup, sid, "outro", "Suporte técnico").status_code == 400 and q("SELECT login FROM usuarios WHERE id=%s", (sid,))[0]["login"] == "suporte")
 with A.conn() as c:
-    c.execute("INSERT INTO auditoria(usuario_nome,perfil,operacao,entidade,registro_id,resultado) VALUES(%s,'admin','membro_identificacao_alterada','lotes_ocorrencias','123456','sucesso')", (NOME,))
+    cg = c.execute("INSERT INTO congregacoes(nome) VALUES('Sede') RETURNING id").fetchone()["id"]
+    cid = c.execute("INSERT INTO usuarios(nome,login,senha_hash,perfil) VALUES('Comum','comum',%s,'usuario') RETURNING id", (A.generate_password_hash("Comum-12345"),)).fetchone()["id"]
+    c.execute("INSERT INTO usuario_congregacoes(usuario_id,congregacao_id) VALUES(%s,%s)", (cid, cg))
+comum, _ = entrar("comum", "Comum-12345")
+t("usuário comum não altera o próprio login", editar(comum, cid, "comum.novo", "Comum", "usuario").status_code == 403 and conta(cid)["login"] == "comum")
+reg = q("SELECT usuario_id,antes,depois,resultado,created_at FROM auditoria WHERE operacao='login_alterado' ORDER BY id")
+t("auditoria guarda responsável, login anterior, novo e resultado", reg[0]["antes"] == {"login": "novo.usuario"} and reg[0]["depois"] == {"login": LONGO}
+  and reg[0]["usuario_id"] == sid and reg[0]["resultado"] == "sucesso" and reg[0]["created_at"] and any(x["resultado"] == "negado" for x in reg))
+t("registros anteriores da auditoria intactos", q("SELECT * FROM auditoria WHERE id <= %s ORDER BY id", (historico[-1]["id"],)) == historico)
+linha = eu_mesmo.get("/api/auditoria?operacao=senha_propria&usuario=vasconcelos").get_json()
+t("auditoria mostra e filtra pelo login (inclusive registros anteriores)", [x["usuario_nome"] for x in linha] == [LONGO], linha)
+
+print("== Login na interface ==")
+with A.conn() as c:
+    c.execute("INSERT INTO auditoria(usuario_id,usuario_nome,perfil,operacao,entidade,registro_id,resultado) VALUES(%s,%s,'admin','membro_identificacao_alterada','lotes_ocorrencias','123456','sucesso')", (uid, NOME))
 # mede cada palavra: se ocupar mais de uma linha foi quebrada; se sair da caixa que a recorta, foi cortada
 MEDIR = """el => { const r=[], w=document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n;
-  while(n=w.nextNode()) for(const m of n.data.matchAll(/\\S+/g)){ const g=document.createRange(); g.setStart(n,m.index); g.setEnd(n,m.index+m[0].length);
+  while(n=w.nextNode()) for(const m of n.data.matchAll(/[^\\s._-]+[._-]?/g)){ const g=document.createRange(); g.setStart(n,m.index); g.setEnd(n,m.index+m[0].length);
     const q=[...g.getClientRects()], p=n.parentElement, b=p.getBoundingClientRect(), corta=getComputedStyle(p).overflow!='visible';
     if(q.length!=1 || (corta && q[0].right>b.right+1)) r.push(m[0]); } return r }"""
 srv = make_server("127.0.0.1", 0, A.app, threaded=True); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -75,20 +113,26 @@ with sync_playwright() as pw:
     nav = pw.chromium.launch()
     for largura in (1440, 1280, 1101, 900, 600, 390, 320):
         pg = nav.new_page(viewport=dict(width=largura, height=800))
-        pg.goto(f"http://127.0.0.1:{srv.server_port}/login"); pg.fill("input[name=login]", "novo.usuario"); pg.fill("input[name=senha]", NOVA); pg.press("input[name=senha]", "Enter")
+        pg.goto(f"http://127.0.0.1:{srv.server_port}/login"); pg.fill("input[name=login]", LONGO); pg.fill("input[name=senha]", NOVA); pg.press("input[name=senha]", "Enter")
         pg.wait_for_selector("a[data-v=au]", state="attached"); pg.wait_for_timeout(1200)
         if largura <= 1100:
             pg.evaluate("document.querySelector('.side').classList.add('on')"); pg.wait_for_timeout(400)
         menu = pg.eval_on_selector(".userbox .who b", MEDIR); texto = pg.inner_text(".userbox .who b")
         pg.evaluate("document.querySelector('.side').classList.remove('on')")
-        pg.evaluate("document.querySelector('a[data-v=au]').click()"); pg.fill("#auu", "Maximiliano"); pg.fill("#auo", "identificacao")
+        pg.evaluate("document.querySelector('a[data-v=au]').click()"); pg.fill("#auu", "maximiliano"); pg.fill("#auo", "identificacao")
         pg.click("#aub"); pg.wait_for_selector("#aut button[data-aud]"); pg.wait_for_timeout(200)
         grade = pg.eval_on_selector("#aut td[data-label='Usuário']", MEDIR)
         sobra = pg.evaluate("document.documentElement.scrollWidth - innerWidth")
         tabela = pg.evaluate("(t=>t.scrollWidth-t.clientWidth)(document.querySelector('#au .t'))")
-        t(f"{largura}px: nome completo, sem palavra cortada no menu e na Auditoria", texto == NOME and not menu and not grade, (menu, grade))
+        t(f"{largura}px: login inteiro no menu e na Auditoria", texto == LONGO and pg.inner_text("#aut td[data-label='Usuário'] .nome") == LONGO and not menu and not grade, (menu, grade))
         t(f"{largura}px: sem rolagem horizontal", sobra <= 0 and tabela <= 0, (sobra, tabela))
         pg.close()
+    pg = nav.new_page(viewport=dict(width=1280, height=800))   # edição do próprio login pela tela
+    pg.goto(f"http://127.0.0.1:{srv.server_port}/login"); pg.fill("input[name=login]", LONGO); pg.fill("input[name=senha]", NOVA); pg.press("input[name=senha]", "Enter")
+    pg.wait_for_selector("a[data-v=au]", state="attached"); pg.wait_for_timeout(1500); erros = []; pg.on("pageerror", lambda e: erros.append(str(e)))
+    pg.evaluate("document.querySelector('[data-v=us]').click()"); pg.wait_for_selector(f"button[data-ue='{uid}']"); pg.click(f"button[data-ue='{uid}']")
+    pg.fill("#md [data-u=login]", "maximiliano.novo"); pg.click("#sv"); pg.wait_for_selector("#sv", state="hidden"); pg.wait_for_timeout(500)
+    t("tela: salva o próprio login e atualiza o menu na hora", pg.inner_text(".userbox .who b") == "maximiliano.novo" and not erros, (pg.inner_text(".userbox .who b"), erros))
     nav.close()
 srv.shutdown()
 print(f"\n{sum(res)}/{len(res)} testes passaram.")

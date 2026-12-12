@@ -37,6 +37,11 @@ não de dados visíveis. Use somente quando necessário.
 - O sistema exige ao menos um administrador ativo; ninguém desativa, rebaixa ou desbloqueia a própria conta.
 - Sessão bloqueada após 15 minutos sem uso; duração máxima de 8 horas.
 
+## Login e identificação
+- A tela identifica quem usa o sistema pelo **login**. O nome completo continua no cadastro e na administração de usuários.
+- Um administrador pode alterar o login de outro usuário ou o próprio (não o de `suporte`). Cada alteração, ou recusa, é auditada como `login_alterado`, com o anterior e o novo.
+- A tela Auditoria mostra o login **atual** de quem agiu; os registros gravados não mudam, e o histórico de logins fica nos eventos `login_alterado`.
+
 ## Credenciais
 - Senhas de 8 a 128 caracteres, com letras e números, diferentes do login. O banco guarda somente o hash (Argon2id).
 - 5 senhas erradas seguidas bloqueiam contas da igreja e de membros; 5 falhas do mesmo IP em 15 minutos recusam novas tentativas dele.

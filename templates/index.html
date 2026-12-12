@@ -85,7 +85,7 @@
     <a href="#" data-v="au"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Auditoria</a>
     <a href="#" data-v="cf"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Configuração</a>{% endif %}
   </nav>
-  <div class="userbox"><span class="avatar" aria-hidden="true">{{ usuario[:1]|upper }}</span><div class="who"><b>{{usuario}}</b><span>Usuário conectado</span></div>
+  <div class="userbox"><span class="avatar" aria-hidden="true">{{ usuario[:1]|upper }}</span><div class="who"><b>{{ usuario|quebra }}</b><span>Usuário conectado</span></div>
     <a class="out" href="/minha-senha" title="Alterar minha senha" aria-label="Alterar minha senha">&#128273;</a><a class="out" href="/logout" title="Sair" aria-label="Sair"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg></a></div>
 </aside>
 
@@ -432,7 +432,7 @@
 
 <section id="pf" hidden aria-labelledby="h-pf">
   <div class="ph-page"><div class="ph-t"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-user"/></svg></span><div><h1 id="h-pf">Meu perfil</h1><p class="s">Seus dados de acesso ao sistema</p></div></div></div>
-  <div class="card pf-card"><div class="pf-ban" aria-hidden="true"></div><div class="pf-in"><div class="pf-box"><span class="avatar pf-av" aria-hidden="true">{{ usuario[:1]|upper }}</span><div><h2>{{usuario}}</h2><p class="s"><span class="badge {{ 'adm' if admin else 'pf' }}"><svg class="ic" aria-hidden="true"><use href="#i-{{ 'star-f' if admin else 'shield-f' }}"/></svg>{{ "Administrador" if admin else "Usuário comum" }}</span></p></div></div>
+  <div class="card pf-card"><div class="pf-ban" aria-hidden="true"></div><div class="pf-in"><div class="pf-box"><span class="avatar pf-av" aria-hidden="true">{{ usuario[:1]|upper }}</span><div><h2>{{ usuario|quebra }}</h2><p class="s"><span class="badge {{ 'adm' if admin else 'pf' }}"><svg class="ic" aria-hidden="true"><use href="#i-{{ 'star-f' if admin else 'shield-f' }}"/></svg>{{ "Administrador" if admin else "Usuário comum" }}</span></p></div></div>
     <h3 class="sub pf-list"><svg class="ic" aria-hidden="true"><use href="#i-church"/></svg>Congregações liberadas</h3><div id="pf-cg" class="pf-chips"></div>
     <p class="hint" style="margin-top:16px">Para alterar seus dados de acesso, fale com um administrador do sistema.</p></div></div>
 </section>
@@ -443,6 +443,8 @@
 <script>
 const $=s=>document.querySelector(s),H=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ADMIN={{admin|tojson}};
+const comQuebra=t=>H(t).replace(/([._-])/g,'$1<wbr>');   // login longo quebra depois de . _ -
+function meuLogin(l){$('.userbox .who b').innerHTML=comQuebra(l);const h=$('.pf-box h2');if(h)h.innerHTML=comQuebra(l);document.querySelectorAll('.userbox .avatar,.pf-av').forEach(a=>a.textContent=l.slice(0,1).toUpperCase())}
 let M={},T={};
 const api=async(u,o)=>{const r=await fetch(u,o&&{method:o.m,headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector('meta[name=csrf]').content},body:JSON.stringify(o.b)});if(r.status==401)location='/login';if(r.status==423){location='/destravar';return{ok:false,j:{}}}const j=await r.json();return{ok:r.ok,j}};
 const ico=n=>`<svg class="ic" aria-hidden="true" focusable="false"><use href="#i-${n}"/></svg>`;
@@ -955,7 +957,7 @@ function renderU(pg){if(pg)UPG.p=pg;const nm=id=>(M.todas.find(c=>c.id==id)||{})
 function formUsuario(id){const o=id?UL.find(u=>u.id==id):null,eu=!!o&&o.id==M.usuario.id,v=o||{nome:'',login:'',perfil:'usuario',ativo:true,congregacoes:[]},rq='<span class="req" aria-hidden="true">*</span>';
  open_(`<h2>${o?'Editar usuário':'Novo usuário'}</h2>
  <div class="f"><label class="w2"><span>Nome${rq}</span><input data-u="nome" value="${H(v.nome)}" maxlength="120" ${v.suporte?'disabled':''}></label>
- <label><span>Login${rq}</span><input data-u="login" value="${H(v.login)}" maxlength="40" autocomplete="off" ${o?'disabled':''}></label>
+ <label><span>Login${rq}</span><input data-u="login" value="${H(v.login)}" maxlength="40" autocomplete="off" ${v.suporte?'disabled':''}></label>
  <label><span>${o?'Nova senha':'Senha'}${o?'':rq}</span><input type="password" data-u="senha" autocomplete="new-password" maxlength="128" placeholder="${o?'Deixe em branco para manter':'Mínimo de 8 caracteres, com letras e números'}"></label>
  <label><span>Perfil de acesso</span><select data-u="perfil" ${eu?'disabled':''}><option value="usuario" ${v.perfil=='usuario'?'selected':''}>Usuário comum</option><option value="admin" ${v.perfil=='admin'?'selected':''}>Administrador</option></select></label>
  <label><span>Situação</span><select data-u="ativo" ${eu?'disabled':''}><option value="1" ${v.ativo?'selected':''}>Ativo</option><option value="0" ${v.ativo?'':'selected'}>Inativo</option></select></label></div>
@@ -968,9 +970,9 @@ function formUsuario(id){const o=id?UL.find(u=>u.id==id):null,eu=!!o&&o.id==M.us
  $('#ucall').onclick=()=>document.querySelectorAll('#md [data-cg]').forEach(x=>x.checked=true);$('#cn_').onclick=close;foco(q('nome'));
  $('#sv').onclick=async()=>{const b=$('#sv');$('#me').textContent='';
   const body={nome:q('nome').value,perfil:q('perfil').value,ativo:q('ativo').value=='1',congregacoes:[...document.querySelectorAll('#md [data-cg]:checked')].map(x=>+x.dataset.cg)};
-  if(!o)body.login=q('login').value;if(q('senha').value)body.senha=q('senha').value;
+  if(!q('login').disabled)body.login=q('login').value;if(q('senha').value)body.senha=q('senha').value;
   b.disabled=true;b.classList.add('busy');const r=await api(o?'/api/usuarios/'+id:'/api/usuarios',{m:o?'PUT':'POST',b:body});b.disabled=false;b.classList.remove('busy');
-  if(r.ok){toast(o?'Usuário atualizado':'Usuário cadastrado');close();await usuarios()}else $('#me').textContent=r.j.erros?r.j.erros.map(e=>e.msg).join(' '):(r.j.erro||'Não foi possível salvar.')}}
+  if(r.ok){if(o&&eu&&body.login)meuLogin(body.login.trim());toast(o?'Usuário atualizado':'Usuário cadastrado');close();await usuarios()}else $('#me').textContent=r.j.erros?r.j.erros.map(e=>e.msg).join(' '):(r.j.erro||'Não foi possível salvar.')}}
 if(ADMIN){$('#ubl').onclick=e=>{const b=e.target.closest('button[data-ub]');if(b)pedirDesbloqueio(+b.dataset.ub,b.closest('.fxrow').querySelector('b').textContent)};UPG=mkPg('u',()=>renderU());$('#usn').onclick=()=>formUsuario();
  const ufil=(s)=>{$('#usq').value='';$('#uss').value=s;renderU(1)};$('#ukb1').onclick=()=>ufil('');$('#ukb2').onclick=()=>ufil('1');$('#ukb3').onclick=()=>ufil('0');$('#ukb4').onclick=()=>show('cg');
  document.querySelectorAll('#us th[data-sort]').forEach(th=>{th.tabIndex=0;const go=()=>{US.d=US.k==th.dataset.sort?-US.d:1;US.k=th.dataset.sort;document.querySelectorAll('#us th[data-sort]').forEach(x=>x.removeAttribute('aria-sort'));th.setAttribute('aria-sort',US.d==1?'ascending':'descending');renderU(1)};th.onclick=go;th.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();go()}}});
@@ -1032,7 +1034,7 @@ async function auditoria(p){
  try{const r=await fetch('/api/auditoria?'+new URLSearchParams({...AU.q,pagina:AU.p,por:AU.por,ate_id:AU.teto}));
   if(r.status==423){location='/destravar';return}if(r.status==401){location='/login';return}if(!r.ok)throw 0;
   const L=await r.json();if(r.headers.has('X-Total-Count')){AU.t=+r.headers.get('X-Total-Count');AU.teto=+r.headers.get('X-Audit-Teto')}
-  if(!L.length)audAviso('Nenhum registro encontrado.');else $('#aut').innerHTML=L.map(x=>`<tr><td data-label="Data e hora">${H(new Date(x.created_at).toLocaleString('pt-BR'))}</td><td data-label="Usuário"><span class="nome">${H(x.usuario_nome||'–')}</span></td><td data-label="Perfil">${H(x.perfil||'–')}</td><td data-label="Operação">${H(x.operacao).replaceAll('_','_<wbr>')}</td><td data-label="Entidade">${H(x.entidade||'–').replaceAll('_','_<wbr>')}</td><td data-label="Registro">${H(x.registro_id||'–')}</td><td data-label="Resultado">${H(x.resultado)}</td><td data-label="Detalhes"><button type="button" data-aud="${x.id}">Ver</button></td></tr>`).join('');
+  if(!L.length)audAviso('Nenhum registro encontrado.');else $('#aut').innerHTML=L.map(x=>`<tr><td data-label="Data e hora">${H(new Date(x.created_at).toLocaleString('pt-BR'))}</td><td data-label="Usuário"><span class="nome">${comQuebra(x.usuario_nome||'–')}</span></td><td data-label="Perfil">${H(x.perfil||'–')}</td><td data-label="Operação">${H(x.operacao).replaceAll('_','_<wbr>')}</td><td data-label="Entidade">${H(x.entidade||'–').replaceAll('_','_<wbr>')}</td><td data-label="Registro">${H(x.registro_id||'–')}</td><td data-label="Resultado">${H(x.resultado)}</td><td data-label="Detalhes"><button type="button" data-aud="${x.id}">Ver</button></td></tr>`).join('');
   $('#aui').textContent=AU.t?`${(AU.p-1)*AU.por+1}–${Math.min(AU.p*AU.por,AU.t)} de ${AU.t}`:''}
  catch(e){AU.t=0;AU.teto=0;audAviso('Não foi possível carregar a auditoria. Clique em Consultar para tentar novamente.')}
  audBotoes(false)}
