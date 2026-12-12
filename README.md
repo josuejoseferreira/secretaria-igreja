@@ -51,6 +51,7 @@ Com o ambiente ativado, `python app.py` e abra http://localhost:5000. Cada pesso
 ## 7. Testes
     python test_suporte.py     # contas e autenticação (precisa do banco de teste)
     python test_auditoria.py   # aba Auditoria no navegador (pip install playwright; playwright install chromium)
+    python test_usuarios.py    # nomes na tela e troca de senha no primeiro acesso
     python test_fotos.py       # precisa do banco de teste
 Usa **somente** `TEST_DATABASE_URL` (o nome do banco precisa terminar em `_test`; ele é apagado e recriado a cada execução). Recusa rodar se não for assim.
 
