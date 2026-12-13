@@ -35,6 +35,7 @@
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
 <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
 <symbol id="i-print" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
 <symbol id="i-filter" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
@@ -958,7 +959,7 @@ function formUsuario(id){const o=id?UL.find(u=>u.id==id):null,eu=!!o&&o.id==M.us
  open_(`<h2>${o?'Editar usuário':'Novo usuário'}</h2>
  <div class="f"><label class="w2"><span>Nome${rq}</span><input data-u="nome" value="${H(v.nome)}" maxlength="120" ${v.suporte?'disabled':''}></label>
  <label><span>Login${rq}</span><input data-u="login" value="${H(v.login)}" maxlength="40" autocomplete="off" ${v.suporte?'disabled':''}></label>
- <label><span>${o?'Nova senha':'Senha'}${o?'':rq}</span><input type="password" data-u="senha" autocomplete="new-password" maxlength="128" placeholder="${o?'Deixe em branco para manter':'Mínimo de 8 caracteres, com letras e números'}"></label>
+ <label><span>${o?'Nova senha':'Senha'}${o?'':rq}</span><div class="pw-in"><input type="password" data-u="senha" autocomplete="new-password" maxlength="128" placeholder="${o?'Deixe em branco para manter':'Mínimo de 8 caracteres, com letras e números'}"><button type="button" class="pw-eye" id="ueye" aria-label="Mostrar senha" aria-pressed="false" title="Mostrar senha"><span class="on">${ico('eye')}</span><span class="off">${ico('eye-off')}</span></button></div></label>
  <label><span>Perfil de acesso</span><select data-u="perfil" ${eu?'disabled':''}><option value="usuario" ${v.perfil=='usuario'?'selected':''}>Usuário comum</option><option value="admin" ${v.perfil=='admin'?'selected':''}>Administrador</option></select></label>
  <label><span>Situação</span><select data-u="ativo" ${eu?'disabled':''}><option value="1" ${v.ativo?'selected':''}>Ativo</option><option value="0" ${v.ativo?'':'selected'}>Inativo</option></select></label></div>
  <div id="ucg"><h3 class="sec">Congregações liberadas</h3><p class="hint" style="margin:0">O usuário comum só enxerga e lança dados nas congregações marcadas aqui.</p>
@@ -967,8 +968,10 @@ function formUsuario(id){const o=id?UL.find(u=>u.id==id):null,eu=!!o&&o.id==M.us
  <p class="hint" id="uadm" style="margin:12px 0 0" hidden>Administradores acessam todas as congregações e todas as funções do sistema.</p>
  <div id="me"></div><div class="row"><button type="button" id="cn_">Cancelar</button><button type="button" class="p" id="sv">Salvar</button></div>`);
  const q=k=>$(`#md [data-u=${k}]`),vis=()=>{const a=q('perfil').value=='admin';$('#ucg').hidden=a;$('#uadm').hidden=!a};vis();q('perfil').onchange=vis;
+ const verSenha=ver=>{const b=$('#ueye'),t=ver?'Ocultar senha':'Mostrar senha';q('senha').type=ver?'text':'password';b.setAttribute('aria-pressed',ver);b.setAttribute('aria-label',t);b.title=t};
+ $('#ueye').onclick=()=>{verSenha(q('senha').type=='password');q('senha').focus()};
  $('#ucall').onclick=()=>document.querySelectorAll('#md [data-cg]').forEach(x=>x.checked=true);$('#cn_').onclick=close;foco(q('nome'));
- $('#sv').onclick=async()=>{const b=$('#sv');$('#me').textContent='';
+ $('#sv').onclick=async()=>{const b=$('#sv');$('#me').textContent='';verSenha(false);
   const body={nome:q('nome').value,perfil:q('perfil').value,ativo:q('ativo').value=='1',congregacoes:[...document.querySelectorAll('#md [data-cg]:checked')].map(x=>+x.dataset.cg)};
   if(!q('login').disabled)body.login=q('login').value;if(q('senha').value)body.senha=q('senha').value;
   b.disabled=true;b.classList.add('busy');const r=await api(o?'/api/usuarios/'+id:'/api/usuarios',{m:o?'PUT':'POST',b:body});b.disabled=false;b.classList.remove('busy');
