@@ -1,6 +1,7 @@
 import os, re, glob, json, sys, secrets, hashlib, base64, unicodedata, time, subprocess, shutil, tempfile
 from functools import wraps
 import psycopg, psycopg.conninfo
+import politica
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -191,7 +192,7 @@ def _nao_autenticado():
 
 @app.before_request
 def auth():
-    if request.endpoint in ("health", "static"): return
+    if request.endpoint in ("health", "static", "privacidade"): return
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         tk = request.headers.get("X-CSRF-Token") or request.form.get("csrf") or ""
         if not tk or not secrets.compare_digest(tk, session.get("csrf", "")):
@@ -236,6 +237,13 @@ def auth():
             if request.path.startswith("/api"): return jsonify(erro="Sessão bloqueada por inatividade. Informe a senha para continuar.", travada=True), 423
             return redirect("/destravar")
     elif request.headers.get("X-Atividade") != "automatica": session["ult"] = agora
+    # Ciência da Política de Privacidade: exigida de todo usuário interno (inclusive suporte), ANTES da troca de senha.
+    if not g.membro_id and request.endpoint not in ("confirmar_politica", "logout", "destravar"):
+        with conn() as c:
+            ciente = c.execute("SELECT 1 FROM aceite_politica WHERE usuario_id=%s AND versao=%s", (u["id"], politica.carregar()[0])).fetchone()
+        if not ciente:
+            if request.path.startswith("/api"): return jsonify(erro="Confirme a Política de Privacidade para continuar.", confirmar_politica=True), 403
+            return redirect("/confirmar-politica")
     # Senha provisória (definida por um administrador): antes de usar o sistema, a pessoa cria a própria.
     if g.trocar_senha and not g.membro_id and request.endpoint not in ("minha_senha", "logout", "destravar"):
         if request.path.startswith("/api"): return jsonify(erro="Troque a senha provisória para continuar."), 403
@@ -420,6 +428,26 @@ def destravar():
 @app.route("/")
 def index():
     return render_template("index.html", usuario=g.login, csrf=csrf(), admin=g.admin)
+
+@app.get("/privacidade")
+def privacidade():
+    return render_template("privacidade.html", texto=politica.carregar()[2], confirmar=False)
+
+@app.route("/confirmar-politica", methods=["GET", "POST"])
+def confirmar_politica():
+    if g.membro_id: return redirect("/portal")
+    versao, sha, texto = politica.carregar()
+    msg, st = "", 200
+    if request.method == "POST":
+        if request.form.get("ciente") != "sim": msg, st = "Marque a caixa de ciência para continuar.", 400
+        elif request.form.get("versao") != versao: msg, st = "A política foi atualizada. Leia a nova versão.", 409
+        else:
+            with conn() as c:   # o usuário vem sempre da sessão, nunca do formulário
+                if c.execute("INSERT INTO aceite_politica(usuario_id,versao,texto_sha256,confirmado) VALUES(%s,%s,%s,true) ON CONFLICT (usuario_id,versao) DO NOTHING RETURNING id",
+                             (session["uid"], versao, sha)).fetchone():
+                    audit(c, "politica_ciencia", "usuarios", session["uid"], depois=dict(versao=versao))
+            return redirect("/")
+    return render_template("privacidade.html", texto=texto, versao=versao, confirmar=True, csrf=csrf(), msg=msg), st
 
 @app.route("/minha-senha", methods=["GET", "POST"])
 def minha_senha():

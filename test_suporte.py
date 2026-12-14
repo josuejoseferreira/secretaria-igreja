@@ -30,6 +30,8 @@ def entrar(login, senha, ip="10.0.0.1"):
     c = A.app.test_client(); c.environ_base["REMOTE_ADDR"] = ip; c.get("/login")
     r = c.post("/login", data=dict(login=login, senha=senha, csrf=token(c)))
     if r.status_code == 302: c.get("/", follow_redirects=True)   # o login renova a sessão; a tela inicial gera o novo token CSRF
+    if r.status_code == 302 and c.get("/confirmar-politica").status_code == 200:
+        c.post("/confirmar-politica", data=dict(csrf=token(c), ciente="sim", versao=A.politica.carregar()[0])); c.get("/", follow_redirects=True)
     return c, r.status_code == 302
 def api(c, metodo, rota, **d):
     return getattr(c, metodo)(rota, json=d or None, headers={"X-CSRF-Token": token(c)})

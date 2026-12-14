@@ -28,7 +28,7 @@ GRANT DELETE ON agenda_compromissos, agenda_eventos, agenda_destaques, usuario_c
 
 -- Tabelas de registro permanente: o aplicativo só INSERE (nem UPDATE).
 REVOKE UPDATE ON auditoria, historico_membro, membro_acesso_log, membro_alteracoes, portal_config_log,
-                 lgpd_solicitacao_andamentos, lgpd_incidente_andamentos, backups_registro FROM secretaria_app;
+                 lgpd_solicitacao_andamentos, lgpd_incidente_andamentos, backups_registro, aceite_politica FROM secretaria_app;
 
 -- Conferência: deve devolver 0 linhas para as tabelas oficiais
 --   SELECT table_name FROM information_schema.role_table_grants

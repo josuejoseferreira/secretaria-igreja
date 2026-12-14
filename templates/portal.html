@@ -81,7 +81,7 @@ main.pt::after{display:none}
 </defs></svg>
 
 <header class="pt-top">
-  <span class="pt-brand"><svg aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz-s"/></svg>Secretaria Geral</span>
+  <span class="pt-brand"><img src="{{ url_for('static', filename='images/logo-ade.webp') }}" alt="Assembleia de Deus em Expansão" style="height:44px;width:auto">Secretaria Geral</span>
   <span class="sp"></span>
   <a class="pt-out" href="{{ sair }}"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg><span>Sair do sistema</span></a>
 </header>
@@ -328,5 +328,5 @@ $('#ptsair').onclick=()=>{location='{{ sair }}'};
 carrega();
 {% endif %}
 </script>
-</body>
+<p style="text-align:center;margin:.8rem 0;font-size:.85rem"><a href="/privacidade" target="_blank" style="color:inherit">Política de Privacidade</a></p></body>
 </html>

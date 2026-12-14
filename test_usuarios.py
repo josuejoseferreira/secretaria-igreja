@@ -21,6 +21,8 @@ def entrar(login, senha):
     c = A.app.test_client(); c.get("/login")
     r = c.post("/login", data=dict(login=login, senha=senha, csrf=csrf(c)))
     if r.status_code == 302: c.get("/", follow_redirects=True)
+    if r.status_code == 302 and c.get("/confirmar-politica").status_code == 200:
+        c.post("/confirmar-politica", data=dict(csrf=csrf(c), ciente="sim", versao=A.politica.carregar()[0])); c.get("/", follow_redirects=True)
     return c, r.status_code == 302
 def trocar(c, atual, nova, conf=None):
     return c.post("/minha-senha", data=dict(atual=atual, nova=nova, confirma=nova if conf is None else conf, csrf=csrf(c)))

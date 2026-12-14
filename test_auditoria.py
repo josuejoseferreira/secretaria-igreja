@@ -30,6 +30,8 @@ with sync_playwright() as pw:
     pg.on("request", lambda r: pedidos.append(r.url) if "/api/auditoria" in r.url or "/api/seguranca" in r.url else None)
     pg.on("pageerror", lambda e: erros.append(str(e)))
     pg.goto(base + "/login"); pg.fill("input[name=login]", "suporte"); pg.fill("input[name=senha]", SENHA); pg.press("input[name=senha]", "Enter")
+    pg.wait_for_load_state()
+    if "/confirmar-politica" in pg.url: pg.check("input[name=ciente]"); pg.click("button")
     pg.wait_for_selector("a[data-v=au]", state="attached"); pg.wait_for_timeout(1500); pg.evaluate("document.querySelector('a[data-v=au]').click()"); pg.wait_for_timeout(700)
     grade = lambda: pg.inner_text("#aut")
     linhas = lambda: pg.locator("#aut button[data-aud]").count()

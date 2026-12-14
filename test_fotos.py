@@ -142,6 +142,8 @@ def entrar_admin():
     cli = A.app.test_client(); cli.get("/login")
     r = cli.post("/login", data=dict(login="suporte", senha="senha-de-teste-123", csrf=csrf_de(cli)))
     assert r.status_code in (302, 200), r.status_code
+    cli.get("/confirmar-politica")
+    cli.post("/confirmar-politica", data=dict(csrf=csrf_de(cli), ciente="sim", versao=A.politica.carregar()[0]))
     cli.get("/"); return cli
 def api(cli, metodo, rota, corpo=None):
     h = {"X-CSRF-Token": csrf_de(cli)}
@@ -223,7 +225,8 @@ def entrar_portal(cpf_txt=None):
     if cpf_txt: d["cpf"] = cpf_txt
     else: d["acao"] = "novo"
     r = cli.post("/membro", data=d, follow_redirects=False); assert r.status_code == 302 and "/portal" in r.headers["Location"], (r.status_code, r.get_data(as_text=True)[:200])
-    cli.get("/portal"); return cli
+    assert cli.get("/portal").status_code == 200, "Portal do Membro não pode exigir a ciência"
+    return cli
 def dados_portal(m, **extra):
     d = dict(nome=m["nome"], data_nascimento="1990-05-10", sexo="Feminino", estado_civil="Solteiro(a)", cpf=m["cpf"], cep="25000-000", uf="RJ", logradouro="Rua A",
              numero="1", complemento="Casa", bairro="Centro", cidade="Cachoeiras", congregacao_id=cong_id, data_conversao="2005-01-01", data_batismo="2006-01-01"); d.update(extra); return d

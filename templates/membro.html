@@ -106,7 +106,7 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
 <div class="lx">
   <section class="lx-brand" aria-label="Secretaria Geral">
     <svg class="lx-mark" aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz"/></svg>
-    <div class="lx-logo"><svg aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz"/></svg><div><b>Secretaria Geral</b><span>Sistema de gestão</span></div></div>
+    <div class="lx-logo"><img src="{{ url_for('static', filename='images/logo-ade.webp') }}" alt="Assembleia de Deus em Expansão" style="width:96px;height:auto;flex:none"><div><b>Secretaria Geral</b><span>Sistema de gestão</span></div></div>
     <div class="lx-rule"></div>
     <p class="lx-tag">Organização, fé e tecnologia caminhando <em>juntas!</em></p>
     <p class="lx-txt">Gerencie ocorrências, membros, congregações e muito mais, de forma simples e eficiente.</p>
@@ -137,7 +137,7 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
         <input name="cpf" id="cpf" inputmode="numeric" maxlength="14" value="{{ f.cpf or '' }}" placeholder="000.000.000-00" autocomplete="off" {% if campo == 'cpf' %}aria-invalid="true" autofocus{% endif %}>
       </label>
       <button type="submit" name="acao" value="atualizar" class="lx-go" id="go">Atualizar meu cadastro</button>
-    </form>
+    <p style="text-align:center;margin:.8rem 0;font-size:.85rem"><a href="/privacidade" target="_blank" style="color:inherit">Política de Privacidade</a></p></form>
     <p class="lx-ver" style="margin-top:1rem">Sem a senha do portal? Peça ao secretário da sua igreja.</p>
     {% endif %}
   </div></main>
