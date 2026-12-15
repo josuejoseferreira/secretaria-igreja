@@ -105,7 +105,7 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
 </defs></svg>
 <div class="lx">
   <section class="lx-brand" aria-label="Secretaria Geral">
-    <svg class="lx-mark" aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz"/></svg>
+    <img src="{{ url_for('static', filename='images/logo-ade.webp') }}" alt="" aria-hidden="true" class="lx-mark" style="height:auto;right:2%;bottom:2%;opacity:.14">
     <div class="lx-logo"><img src="{{ url_for('static', filename='images/logo-ade.webp') }}" alt="Assembleia de Deus em Expansão" style="width:96px;height:auto;flex:none"><div><b>Secretaria Geral</b><span>Sistema de gestão</span></div></div>
     <div class="lx-rule"></div>
     <p class="lx-tag">Organização, fé e tecnologia caminhando <em>juntas!</em></p>
@@ -117,7 +117,7 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
     </div>
   </section>
   <main class="lx-main"><div class="lx-card">
-    <div class="lx-ico"><svg aria-hidden="true" viewBox="0 0 64 64"><use href="#cruz-s"/></svg></div>
+    <div class="lx-ico"><img src="{{ url_for('static', filename='images/logo-ade.webp') }}" alt="" aria-hidden="true" style="width:88%;height:auto"></div>
     {% if indisponivel %}
     <h1>Portal do Membro</h1>
     <div class="lx-err lx-off" role="alert"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>{{ msg }}</span></div>

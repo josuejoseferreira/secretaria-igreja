@@ -40,7 +40,7 @@ uid = r.get_json()["id"]
 t("usuário novo nasce com troca obrigatória", q("SELECT trocar_senha FROM usuarios WHERE id=%s", (uid,))[0]["trocar_senha"])
 novo, ok = entrar("novo.usuario", INICIAL)
 t("primeiro login leva à alteração de senha", ok and novo.get("/").headers.get("Location", "").endswith("/minha-senha"))
-livres = {"static", "health", "login", "minha_senha", "logout", "destravar", "membro_entrada", "membro_sair"}
+livres = {"static", "health", "login", "minha_senha", "logout", "destravar", "membro_entrada", "membro_sair", "privacidade"}
 vazou, total = [], 0
 for regra in A.app.url_map.iter_rules():
     if regra.endpoint in livres: continue
