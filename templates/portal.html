@@ -110,8 +110,8 @@ main.pt::after{display:none}
 <div id="pt">
 <section id="ptform" aria-labelledby="h-pt">
   <div class="pt-hero"><span class="ph-ico" aria-hidden="true"><svg class="ic"><use href="#i-user"/></svg></span>
-    <div><h1 id="h-pt">{% if novo %}Faça o seu cadastro{% else %}Olá, {{ primeiro_nome }}!{% endif %}</h1>
-      <p>{% if novo %}Preencha os seus dados nas três seções abaixo e toque em <b>Enviar meus dados</b>. A secretaria vai conferir as informações antes de criar o seu cadastro.{% else %}Este é o seu espaço para manter o cadastro da igreja atualizado. Confira seus dados, corrija o que for preciso nas três seções abaixo e toque em <b>Enviar atualização</b>.{% endif %}</p></div></div>
+    <div><h1 id="h-pt">{% if novo %}Envie as suas informações{% else %}Olá, {{ primeiro_nome }}!{% endif %}</h1>
+      <p>{% if novo %}Preencha os seus dados nas três seções abaixo e toque em <b>Enviar meus dados</b>. A secretaria vai conferir as informações antes de atualizar o cadastro oficial.{% else %}Este é o seu espaço para manter o cadastro da igreja atualizado. Confira seus dados, corrija o que for preciso nas três seções abaixo e toque em <b>Enviar atualização</b>.{% endif %}</p></div></div>
 
   <div class="mf-tabs" role="tablist" aria-label="Seções do cadastro">
     <button type="button" role="tab" id="ptt1" data-t="1" aria-selected="true" aria-controls="ptp1"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>Dados Pessoais</span></button>
@@ -136,7 +136,7 @@ main.pt::after{display:none}
           <label><span>Data de nascimento<span class="req" aria-hidden="true">*</span></span><input type="date" data-k="data_nascimento" aria-required="true" autocomplete="bday"></label>
           <label><span>Sexo<span class="req" aria-hidden="true">*</span></span><select data-k="sexo" aria-required="true"><option value="">Selecione...</option>{% for x in sexos %}<option value="{{x}}">{{x}}</option>{% endfor %}</select></label>
           <label><span>Estado civil<span class="req" aria-hidden="true">*</span></span><select data-k="estado_civil" aria-required="true"><option value="">Selecione...</option>{% for x in estados_civis %}<option value="{{x}}">{{x}}</option>{% endfor %}</select></label>
-          <div class="mf-cw"><label><span>CPF<span class="req" aria-hidden="true">*</span></span><input data-k="cpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-required="true" autocomplete="off"></label><label class="mf-chk"><input type="checkbox" id="ptsemcpf"><span>Não possui CPF</span></label></div>
+          <div class="mf-cw"><label><span>CPF<span class="req" aria-hidden="true">*</span></span><input data-k="cpf" {% if envio %}readonly{% endif %} inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-required="true" autocomplete="off"></label><label class="mf-chk"><input type="checkbox" id="ptsemcpf" {% if envio %}disabled{% endif %}><span>Não possui CPF</span></label></div>
         </div></div></div></div>
 
   <div class="card mf-pane" id="ptp2" role="tabpanel" aria-labelledby="ptt2" hidden><h2 class="mf-h"><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>Endereço</h2>

@@ -290,18 +290,24 @@ def _auth_codigo():
     agora = time.time()
     if agora - session.get("pm_ult", agora) > INATIVIDADE:   # 15 min sem uso: a sessão por senha única termina
         session.pop("pm", None); session.pop("pm_ult", None)
-        return (jsonify(erro="Sua sessão terminou por inatividade. Entre novamente com a senha do portal.", sessao_expirada=True), 401) if request.path.startswith("/api") else redirect("/membro")
+        return (jsonify(erro="Sua sessão terminou por inatividade. Entre novamente.", sessao_expirada=True), 401) if request.path.startswith("/api") else redirect("/membro")
     if request.headers.get("X-Atividade") != "automatica": session["pm_ult"] = agora
     with conn() as c:
         cf = c.execute("SELECT ativo,versao FROM portal_config WHERE id=1").fetchone()
         ok = bool(cf["ativo"]) and cf["versao"] == pm.get("v") and (pm.get("m") is None or bool(
             c.execute("SELECT 1 FROM membros WHERE id=%s AND excluido_em IS NULL", (pm.get("m"),)).fetchone()))
+        if ok and pm.get("t") == "envio":   # a Secretaria encerrou a liberação deste CPF?
+            ok = bool(c.execute("SELECT 1 FROM portal_liberacoes WHERE id=%s AND encerrado_em IS NULL", (pm.get("r"),)).fetchone())
+        elif ok and pm.get("t") == "alt":   # senha individual redefinida ou revogada?
+            ok = bool(c.execute("SELECT 1 FROM portal_senhas WHERE membro_id=%s AND versao=%s AND senha_hash IS NOT NULL", (pm.get("m"), pm.get("r"))).fetchone())
+        else: ok = False
     if not ok:
         off = not cf["ativo"]; session.pop("pm", None)   # só a sessão do portal cai; a do secretário (se houver) continua
         if off: return _portal_indisponivel()
-        return (jsonify(erro="Sua sessão terminou. Entre novamente com a senha do portal.", sessao_expirada=True), 401) if request.path.startswith("/api") else redirect("/membro")
+        return (jsonify(erro="Seu acesso foi encerrado. Fale com o secretário.", sessao_expirada=True), 401) if request.path.startswith("/api") else redirect("/membro")
     g.perfil = "membro (senha única)"
-    g.admin, g.congs, g.membro_id, g.trocar_senha, g.codigo, g.novo = False, [], pm.get("m"), False, True, pm.get("m") is None   # novo = ainda vai criar o próprio cadastro
+    g.admin, g.congs, g.membro_id, g.trocar_senha, g.codigo, g.novo = False, [], pm.get("m"), False, True, pm.get("t") == "envio"   # novo = envio: formulário em branco, sem mostrar dados gravados
+    g.cpf_liberado = pm.get("cpf")
     if request.endpoint not in PORTAL_ROTAS_CODIGO: return _negado_membro()
 
 # Únicas rotas que uma conta de membro pode usar. Todo o resto do sistema responde 403/redireciona.
@@ -2148,13 +2154,13 @@ def portal():
         m = {"nome": ""} if novo else c.execute("SELECT nome FROM membros WHERE id=%s", (g.membro_id,)).fetchone()
     cod = getattr(g, "codigo", False)
     return render_template("portal.html", csrf=csrf(), nome=m["nome"], primeiro_nome=(m["nome"].split() or [""])[0], novo=novo, trocar=g.trocar_senha, sexos=SEXOS, estados_civis=ESTADOS_CIVIS,
-                           sair="/membro/sair" if cod else "/logout", entrada="/membro" if cod else "/login")
+                           envio=novo, sair="/membro/sair" if cod else "/logout", entrada="/membro" if cod else "/login")
 
 @app.get("/api/portal/meu-cadastro")
 @so_membro
 def portal_ver():
     if getattr(g, "novo", False):   # cadastro novo: formulário em branco
-        out = {k: None for k in PORTAL_EDITAVEIS}; out["sem_cpf"] = False; out["leitura"] = {}; out["tem_foto"], out["foto_v"] = False, None
+        out = {k: None for k in PORTAL_EDITAVEIS}; out["sem_cpf"] = False; out["cpf"] = g.cpf_liberado; out["leitura"] = {}; out["tem_foto"], out["foto_v"] = False, None
         with conn() as c: out["congregacoes"] = c.execute("SELECT id,nome FROM congregacoes WHERE ativo ORDER BY nome").fetchall()
         return jsonify(out)
     with conn() as c:
@@ -2214,13 +2220,15 @@ def portal_salvar():
     if (request.content_length or 0) > 4 * 1024 * 1024: return jsonify(erros=[dict(msg="Os dados enviados são grandes demais.")]), 413
     d = request.get_json(silent=True)
     if not isinstance(d, dict): d = {}
+    envio = getattr(g, "novo", False)
+    if envio: d = dict(d, cpf=g.cpf_liberado, sem_cpf=False)   # só o CPF liberado pela Secretaria
     v, erros = validar_portal(d)   # qualquer "id"/"membro_id" enviado é ignorado: só vale o vínculo da conta, vindo do banco
     foto = None
     if d.get("foto"):
         foto = validar_foto(d["foto"])
         if foto[2]: erros.append(foto[2])
     if erros: return jsonify(erros=[dict(msg=m, campo=v["_campos"].get(m)) for m in erros]), 400
-    if getattr(g, "novo", False): return _portal_criar(v, foto)
+    if envio and not g.membro_id: return _portal_criar(v, foto)
     with conn() as c:   # uma transação: a ficha pendente (com a foto) ou nada. O cadastro oficial NÃO é tocado aqui.
         a = c.execute("SELECT * FROM membros WHERE id=%s AND excluido_em IS NULL FOR UPDATE", (g.membro_id,)).fetchone()
         if not a: return jsonify(erro="Cadastro não encontrado."), 404
@@ -2229,6 +2237,9 @@ def portal_salvar():
         if er: return er
         if v["cpf"] and c.execute("SELECT 1 FROM membros WHERE cpf=%s AND id<>%s AND excluido_em IS NULL", (v["cpf"], g.membro_id)).fetchone():
             return jsonify(erros=[dict(msg="Este CPF já está cadastrado para outra pessoa. Procure a secretaria.", campo="cpf")]), 400
+        if envio:   # formulário em branco: campo opcional vazio não significa apagar o que já existe
+            for k in ("data_conversao", "data_batismo", "complemento"):
+                if not v[k]: v[k] = a[k]
         # compara os valores REAIS; a máscara do CPF vale só para o que é gravado em registros de consulta
         dif = {k: dict(antes=_ver_valor(k, a[k]), depois=_ver_valor(k, v[k])) for k in PORTAL_EDITAVEIS if _norm(a[k]) != _norm(v[k])}
         _dif_cong(c, dif)
@@ -2236,12 +2247,13 @@ def portal_salvar():
         remover = d.get("foto_remover") is True and tem_foto and not foto
         if foto: dif["foto"] = dict(antes="Com foto" if tem_foto else None, depois="Nova foto enviada")
         elif remover: dif["foto"] = dict(antes="Com foto", depois="Foto removida")
-        if not dif: return jsonify(ok=True, alterados=0)
+        if not dif: return jsonify(ok=True, alterados=1, novo=True, pendente=True) if envio else jsonify(ok=True, alterados=0)
         c.execute("UPDATE portal_fichas SET situacao='substituida',decidida_em=now(),justificativa='Substituída por um novo envio do membro' WHERE membro_id=%s AND situacao='pendente'", (g.membro_id,))
         fid = c.execute("INSERT INTO portal_fichas(tipo,membro_id,dados,foto,foto_tipo,remover_foto,enviada_por_nome,enviada_por_usuario_id) VALUES('atualizacao',%s,%s,%s,%s,%s,%s,%s) RETURNING id",
                         (g.membro_id, Jsonb(_dados_ficha(v)), foto[0] if foto else None, foto[1] if foto else None, remover, v["nome"], None if getattr(g, "codigo", False) else session.get("uid"))).fetchone()["id"]
         audit(c, "portal_ficha_enviada", "portal_fichas", fid, depois=dict(tipo="atualizacao", membro_id=g.membro_id, campos=list(dif)),
               usuario_id=None if getattr(g, "codigo", False) else session.get("uid"), usuario_nome=v["nome"])
+    if envio: return jsonify(ok=True, alterados=1, novo=True, pendente=True)   # resposta não revela o que já havia
     return jsonify(ok=True, alterados=len(dif), pendente=True)
 
 def _campos_ficha(c, f):
@@ -2418,9 +2430,9 @@ def gerar_codigo_portal(anterior=None):
         if len(set(cod)) > 1 and cod != anterior: return cod   # evita 00000000, 11111111...
 
 def _estado_portal(c):
-    cf = c.execute("SELECT ativo,codigo,alterado_em,alterado_por_nome FROM portal_config WHERE id=1").fetchone()
+    cf = c.execute("SELECT ativo,alterado_em,alterado_por_nome FROM portal_config WHERE id=1").fetchone()
     log = c.execute("SELECT acao,por_nome,created_at FROM portal_config_log ORDER BY id DESC LIMIT 10").fetchall()
-    return dict(ativo=cf["ativo"], codigo=cf["codigo"] if cf["ativo"] else None, alterado_em=cf["alterado_em"], alterado_por=cf["alterado_por_nome"], log=log)
+    return dict(ativo=cf["ativo"], liberacoes=c.execute("SELECT l.id,l.cpf,l.liberado_em,l.liberado_por_nome,m.nome FROM portal_liberacoes l LEFT JOIN membros m ON m.cpf=l.cpf AND m.excluido_em IS NULL WHERE l.encerrado_em IS NULL ORDER BY l.id DESC").fetchall(), alterado_em=cf["alterado_em"], alterado_por=cf["alterado_por_nome"], log=log)
 
 @app.get("/api/config/portal-membro")
 @so_admin
@@ -2443,53 +2455,118 @@ def salvar_portal_config():
             audit(c, "portal_ativado" if d["ativo"] else "portal_desativado", "portal_config", 1)
         return jsonify(_estado_portal(c))
 
-@app.post("/api/config/portal-membro/nova-senha")
+def _cpf_fmt(x):
+    d = re.sub(r"\D", "", x) if isinstance(x, str) else ""
+    return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}" if cpf_valido(d) else None
+
+def _cpf_do_corpo():
+    d = request.get_json(silent=True)
+    return _cpf_fmt(d.get("cpf")) if isinstance(d, dict) else None
+
+def _membro_por_cpf(c, cpf):
+    return c.execute("SELECT id,nome FROM membros WHERE cpf=%s AND excluido_em IS NULL", (cpf,)).fetchone()
+
+@app.post("/api/config/portal-membro/liberar")
 @so_admin
-def nova_senha_portal():
+def portal_liberar():
+    cpf = _cpf_do_corpo()
+    if not cpf: return jsonify(erro="Informe um CPF válido."), 400
     with conn() as c:
-        cf = c.execute("SELECT ativo,codigo FROM portal_config WHERE id=1 FOR UPDATE").fetchone()
-        if not cf["ativo"]: return jsonify(erro="Ative o portal para gerar uma senha."), 409
-        c.execute("UPDATE portal_config SET codigo=%s,versao=versao+1,alterado_em=now(),alterado_por_nome=%s WHERE id=1", (gerar_codigo_portal(cf["codigo"]), session["nome"]))
-        c.execute("INSERT INTO portal_config_log(acao,por_id,por_nome) VALUES('nova_senha',%s,%s)", (session["uid"], session["nome"]))
-        audit(c, "portal_nova_senha_geral", "portal_config", 1)   # a senha em si nunca é gravada
+        r = c.execute("INSERT INTO portal_liberacoes(cpf,liberado_por,liberado_por_nome) VALUES(%s,%s,%s) ON CONFLICT (cpf) WHERE encerrado_em IS NULL DO NOTHING RETURNING id",
+                      (cpf, session["uid"], session["nome"])).fetchone()
+        if not r: return jsonify(erro="Este CPF já está com o acesso liberado."), 409
+        audit(c, "portal_cpf_liberado", "portal_liberacoes", r["id"], depois=dict(cpf=_ver_valor("cpf", cpf)))
         return jsonify(_estado_portal(c))
+
+@app.post("/api/config/portal-membro/encerrar/<int:id>")
+@so_admin
+def portal_encerrar(id):
+    with conn() as c:
+        if not c.execute("UPDATE portal_liberacoes SET encerrado_em=now(),encerrado_por=%s,encerrado_por_nome=%s WHERE id=%s AND encerrado_em IS NULL RETURNING id",
+                         (session["uid"], session["nome"], id)).fetchone(): return jsonify(erro="Este acesso já foi encerrado."), 409
+        audit(c, "portal_cpf_encerrado", "portal_liberacoes", id)
+        return jsonify(_estado_portal(c))
+
+@app.post("/api/config/portal-membro/senha")
+@so_admin
+def portal_senha_gerar():
+    """Gera ou redefine a senha individual. Aparece uma única vez; no banco fica só o hash."""
+    cpf = _cpf_do_corpo()
+    with conn() as c:
+        m = cpf and _membro_por_cpf(c, cpf)
+        if not m: return jsonify(erro="Não há cadastro com este CPF."), 404
+        alfa = "abcdefghjkmnpqrstuvwxyz23456789"
+        while True:
+            senha = "".join(secrets.choice(alfa) for _ in range(10))
+            if re.search("[a-z]", senha) and re.search("[0-9]", senha): break
+        v = c.execute("""INSERT INTO portal_senhas(membro_id,senha_hash,gerada_por_nome) VALUES(%s,%s,%s)
+                         ON CONFLICT (membro_id) DO UPDATE SET senha_hash=EXCLUDED.senha_hash, gerada_por_nome=EXCLUDED.gerada_por_nome,
+                         gerada_em=now(), falhas=0, versao=portal_senhas.versao+1 RETURNING versao""", (m["id"], generate_password_hash(senha), session["nome"])).fetchone()["versao"]
+        audit(c, "portal_senha_individual_gerada" if v == 1 else "portal_senha_individual_redefinida", "membros", m["id"])
+    return jsonify(senha=senha, nome=m["nome"])
+
+@app.post("/api/config/portal-membro/senha/revogar")
+@so_admin
+def portal_senha_revogar():
+    cpf = _cpf_do_corpo()
+    with conn() as c:
+        m = cpf and _membro_por_cpf(c, cpf)
+        if not m or not c.execute("UPDATE portal_senhas SET senha_hash=NULL, versao=versao+1 WHERE membro_id=%s AND senha_hash IS NOT NULL RETURNING membro_id", (m["id"],)).fetchone():
+            return jsonify(erro="Não há senha ativa para este CPF."), 404
+        audit(c, "portal_senha_individual_revogada", "membros", m["id"])
+    return jsonify(ok=True, nome=m["nome"])
 
 # ----- entrada do membro (pública: só mostra o formulário ou o aviso; nada do cadastro antes de conferir tudo)
 FALHAS_MAX, FALHAS_JANELA, FALHAS_GLOBAL_MAX = 5, "15 minutes", 50   # 5 falhas em 15 min POR ORIGEM (IP) travam a entrada daquela origem; 50 no total é um freio geral (ataque de muitas origens)
+
+_HASH_FALSO = generate_password_hash("sem-senha-cadastrada")   # mesmo tempo de resposta quando não há senha
 
 @app.route("/membro", methods=["GET", "POST"])
 def membro_entrada():
     ctx = dict(csrf=csrf(), msg="", indisponivel=False, campo=None, f={})
     status = 200
     with conn() as c:
-        cf = c.execute("SELECT ativo,codigo,versao FROM portal_config WHERE id=1").fetchone()
+        cf = c.execute("SELECT ativo,versao FROM portal_config WHERE id=1").fetchone()
         if not cf["ativo"]:
             ctx["indisponivel"] = True; ctx["msg"] = PORTAL_INDISPONIVEL
             status = 503 if request.method == "POST" else 200
         elif request.method == "POST":
-            f = request.form; cod = re.sub(r"\s", "", f.get("codigo", "")); cpfd = re.sub(r"\D", "", f.get("cpf", "")); novo = f.get("acao") == "novo"
+            f = request.form; cpfd = re.sub(r"\D", "", f.get("cpf", "")); alterar = f.get("acao") == "alterar"
             ctx["f"] = dict(cpf=f.get("cpf", "")[:20])
-            ip = _ip()
+            ip = _ip(); anon = dict(usuario_id=None, usuario_nome=None, perfil="membro (portal)")
+            def falha(motivo, mid=None):
+                c.execute("INSERT INTO portal_falhas(ip) VALUES(%s)", (ip,))
+                audit(c, "portal_entrada_falha", "membros" if mid else "portal_config", mid or 1, resultado="falha", motivo=motivo, **anon)
             if (c.execute("SELECT count(*) n FROM portal_falhas WHERE ip=%s AND created_at > now() - %s::interval", (ip, FALHAS_JANELA)).fetchone()["n"] >= FALHAS_MAX
                     or c.execute("SELECT count(*) n FROM portal_falhas WHERE created_at > now() - %s::interval", (FALHAS_JANELA,)).fetchone()["n"] >= FALHAS_GLOBAL_MAX):
-                audit(c, "portal_entrada_limitada", "portal_config", 1, resultado="negado", motivo="Limite de tentativas da origem atingido", usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
+                audit(c, "portal_entrada_limitada", "portal_config", 1, resultado="negado", motivo="Limite de tentativas da origem atingido", **anon)
                 ctx["msg"] = "Muitas tentativas erradas. Aguarde alguns minutos e tente novamente, ou fale com o secretário."; status = 429
-            elif not re.fullmatch(r"\d{8}", cod) or not secrets.compare_digest(cod, cf["codigo"]):
-                c.execute("INSERT INTO portal_falhas(ip) VALUES(%s)", (ip,)); audit(c, "portal_entrada_falha", "portal_config", 1, resultado="falha", motivo="Senha do portal incorreta", usuario_id=None, usuario_nome=None, perfil="membro (senha única)"); ctx["msg"] = "Senha do portal incorreta. Confira os 8 dígitos."; ctx["campo"] = "codigo"; status = 400
-            elif novo:   # senha certa + "quero me cadastrar": abre o formulário em branco (nada é gravado até ele enviar)
-                _abrir_sessao_portal(dict(m=None, v=cf["versao"]))
-                audit(c, "portal_entrada_cadastro_novo", "portal_config", 1, usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
-                return redirect("/portal")
             elif not cpf_valido(cpfd):
                 ctx["msg"] = "Informe um CPF válido (11 dígitos)."; ctx["campo"] = "cpf"; status = 400
             else:
-                m = c.execute("SELECT id FROM membros WHERE excluido_em IS NULL AND cpf=%s", (f"{cpfd[:3]}.{cpfd[3:6]}.{cpfd[6:9]}-{cpfd[9:]}",)).fetchone()
-                if m:
-                    _abrir_sessao_portal(dict(m=m["id"], v=cf["versao"]))
-                    audit(c, "portal_entrada", "membros", m["id"], usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
-                    return redirect("/portal")
-                c.execute("INSERT INTO portal_falhas(ip) VALUES(%s)", (ip,)); audit(c, "portal_entrada_falha", "portal_config", 1, resultado="falha", motivo="CPF não encontrado", usuario_id=None, usuario_nome=None, perfil="membro (senha única)")
-                ctx["msg"] = "Não encontramos esse CPF no cadastro. Confira o número. Se você ainda não tem cadastro, use “Quero fazer o meu cadastro”; se não tem CPF, fale com o secretário."; ctx["campo"] = "cpf"; status = 400
+                cpf = _cpf_fmt(cpfd); m = _membro_por_cpf(c, cpf); mid = m["id"] if m else None
+                if not alterar:   # envio: só com o CPF liberado pela Secretaria, sem senha
+                    lib = c.execute("SELECT id FROM portal_liberacoes WHERE cpf=%s AND encerrado_em IS NULL", (cpf,)).fetchone()
+                    if lib:
+                        _abrir_sessao_portal(dict(t="envio", m=mid, cpf=cpf, r=lib["id"], v=cf["versao"]))
+                        audit(c, "portal_entrada", "portal_liberacoes", lib["id"], **anon)
+                        return redirect("/portal")
+                    falha("CPF sem acesso liberado", mid)
+                    ctx["msg"] = "O acesso não está liberado para este CPF. Fale com o secretário."; ctx["campo"] = "cpf"; status = 400
+                else:   # alteração/correção: CPF + senha individual DESTE cadastro
+                    s = c.execute("SELECT senha_hash,versao,falhas FROM portal_senhas WHERE membro_id=%s FOR UPDATE", (mid,)).fetchone() if mid else None
+                    valida = bool(s and s["senha_hash"] and s["falhas"] < FALHAS_MAX)
+                    confere = check_password_hash(s["senha_hash"] if valida else _HASH_FALSO, f.get("senha", "")[:128])
+                    if valida and confere:
+                        c.execute("UPDATE portal_senhas SET falhas=0 WHERE membro_id=%s", (mid,))
+                        _abrir_sessao_portal(dict(t="alt", m=mid, cpf=cpf, r=s["versao"], v=cf["versao"]))
+                        audit(c, "portal_entrada_com_senha", "membros", mid, **anon)
+                        return redirect("/portal")
+                    if valida:
+                        c.execute("UPDATE portal_senhas SET falhas=falhas+1 WHERE membro_id=%s", (mid,))
+                        if s["falhas"] + 1 >= FALHAS_MAX: audit(c, "portal_senha_individual_bloqueada", "membros", mid, resultado="negado", **anon)
+                    falha("CPF ou senha individual não conferem", mid)
+                    ctx["msg"] = "CPF ou senha não conferem. Se o problema continuar, peça uma nova senha ao secretário."; ctx["campo"] = "senha"; status = 400
     return render_template("membro.html", **ctx), status
 
 @app.get("/membro/sair")

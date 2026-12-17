@@ -218,12 +218,12 @@ def form_de(det, n, numid, **extra):
 # ---------------------------------------------------------------- 4. Portal do Membro
 print("== Portal do Membro ==")
 api(adm, "put", "/api/config/portal-membro", dict(ativo=True))
-codigo = q1("SELECT codigo FROM portal_config WHERE id=1")["codigo"]
-def entrar_portal(cpf_txt=None):
+def entrar_portal(cpf_txt, novo=False):
+    # novo: libera o CPF (envio sem senha); existente: senha individual (vê o próprio cadastro)
+    r = api(adm, "post", "/api/config/portal-membro/" + ("liberar" if novo else "senha"), dict(cpf=cpf_txt)); assert r.status_code == 200, r.get_data(as_text=True)
     cli = A.app.test_client(); cli.get("/membro")
-    d = dict(codigo=codigo, csrf=csrf_de(cli))
-    if cpf_txt: d["cpf"] = cpf_txt
-    else: d["acao"] = "novo"
+    d = dict(cpf=cpf_txt, csrf=csrf_de(cli), acao="enviar" if novo else "alterar")
+    if not novo: d["senha"] = r.get_json()["senha"]
     r = cli.post("/membro", data=d, follow_redirects=False); assert r.status_code == 302 and "/portal" in r.headers["Location"], (r.status_code, r.get_data(as_text=True)[:200])
     assert cli.get("/portal").status_code == 200, "Portal do Membro não pode exigir a ciência"
     return cli
@@ -298,7 +298,7 @@ t("aprovação do pedido de remoção: 200", r.status_code == 200, r.get_data(as
 t("foto oficial removida definitivamente", q1("SELECT count(*) n FROM membro_foto WHERE membro_id=%s", (bia,))["n"] == 0 and copias_da_imagem(fc) == 0)
 
 # 6) novo cadastro pelo portal com foto
-novo = A.app.test_client(); novo = entrar_portal(None)
+novo = A.app.test_client(); novo = entrar_portal(cpf(333), True)
 fn = jpg(205)
 dn = dados_portal(dict(nome="Carla Nova", cpf=cpf(333)), foto=durl(fn), congregacao_id=cong_id)
 r = api(novo, "put", "/api/portal/meu-cadastro", dn)

@@ -213,3 +213,11 @@ Menu lateral **Carteirinhas** (depois de Membros), **somente Administrador** (it
 - **O que não mudou:** histórico cadastral do membro, documentos, auditoria geral, fichas do Portal (texto), carteirinhas já emitidas (cada PDF emitido é um documento e não é alterado).
 - **Cópias de segurança antigas** (e o histórico de recuperação do provedor) continuam com as fotos antigas até expirarem; o descarte vale para o banco atual.
 - **Teste:** `python test_fotos.py` (banco `_test`; não precisa de nenhuma variável R2).
+
+## Portal do Membro: liberação por CPF e senha individual (substitui a senha única da seção 16)
+- Ative o portal em Fichas do portal > Portal do Membro. A chave geral continua valendo.
+- **Envio de informações:** "Liberar acesso" para o CPF. O membro informa só o CPF, preenche um formulário em branco e envia. Clique em "Encerrar" depois.
+- **Correção:** "Gerar ou redefinir senha" (exige cadastro com o CPF). O membro entra com CPF e senha e vê o próprio cadastro. 5 erros seguidos bloqueiam a senha até ser redefinida.
+- Tudo chega como ficha pendente; só a aprovação altera o cadastro oficial.
+- Atualização: faça backup e rode `python app.py migrate` (migration 030). Se usa `docs/ROLE_APLICACAO.sql`, execute os GRANTs de novo.
+- Teste: `TEST_DATABASE_URL=postgresql://postgres:SENHA@localhost:5432/secretaria_test python test_portal.py`

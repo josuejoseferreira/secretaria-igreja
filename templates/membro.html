@@ -127,18 +127,18 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
     <form method="post" id="f" novalidate>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>
-        <span>Senha do portal (8 dígitos)</span>
-        <input name="codigo" id="codigo" inputmode="numeric" pattern="[0-9]*" maxlength="9" placeholder="00000000" autocomplete="off" autocapitalize="none" spellcheck="false" {% if campo == 'codigo' or not campo %}autofocus{% endif %}{% if campo == 'codigo' %} aria-invalid="true"{% endif %} required>
-      </label>
-      <button type="submit" name="acao" value="novo" class="lx-go lx-sec" id="gonovo">Quero fazer o meu cadastro</button>
-      <div class="lx-ou">ou, se você já tem cadastro</div>
-      <label>
         <span>Seu CPF</span>
-        <input name="cpf" id="cpf" inputmode="numeric" maxlength="14" value="{{ f.cpf or '' }}" placeholder="000.000.000-00" autocomplete="off" {% if campo == 'cpf' %}aria-invalid="true" autofocus{% endif %}>
+        <input name="cpf" id="cpf" inputmode="numeric" maxlength="14" value="{{ f.cpf or '' }}" placeholder="000.000.000-00" autocomplete="off" {% if campo != 'senha' %}autofocus{% endif %}{% if campo == 'cpf' %} aria-invalid="true"{% endif %} required>
       </label>
-      <button type="submit" name="acao" value="atualizar" class="lx-go" id="go">Atualizar meu cadastro</button>
+      <button type="submit" name="acao" value="enviar" class="lx-go" id="go">Enviar meus dados</button>
+      <div class="lx-ou">ou corrija um cadastro existente</div>
+      <label>
+        <span>Minha senha individual</span>
+        <input type="password" name="senha" id="senha" maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" {% if campo == 'senha' %}aria-invalid="true" autofocus{% endif %}>
+      </label>
+      <button type="submit" name="acao" value="alterar" class="lx-go lx-sec">Solicitar alteração ou correção</button>
     <p style="text-align:center;margin:.8rem 0;font-size:.85rem"><a href="/privacidade" target="_blank" style="color:inherit">Política de Privacidade</a></p></form>
-    <p class="lx-ver" style="margin-top:1rem">Sem a senha do portal? Peça ao secretário da sua igreja.</p>
+    <p class="lx-ver" style="margin-top:1rem">O acesso e a senha são fornecidos pelo secretário da sua igreja.</p>
     {% endif %}
   </div></main>
 </div>
@@ -148,8 +148,6 @@ input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px rgba(29,91,2
   if(!f)return;
   f.addEventListener('submit',function(e){var b=e.submitter;if(!b||b.disabled)return;setTimeout(function(){b.disabled=true},0)});
   window.addEventListener('pageshow',function(){f.querySelectorAll('button').forEach(function(b){b.disabled=false})});
-  var c=document.getElementById('codigo');
-  if(c)c.addEventListener('input',function(){c.value=c.value.replace(/[^0-9]/g,'').slice(0,8)});
   var p=document.getElementById('cpf');
   if(p)p.addEventListener('input',function(){var d=p.value.replace(/\D/g,'').slice(0,11);p.value=d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2')});
 })();

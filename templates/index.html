@@ -376,15 +376,17 @@
   </div>
   <div class="card" id="fp-pm" role="tabpanel" aria-labelledby="tab-fp-pm" hidden>
     <h2 class="card-h pa-h" id="h-fp-pm"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Portal do Membro <span class="pa-b nao" id="pm-b">Carregando…</span></h2>
-    <p class="s" style="margin-bottom:0">O membro entra com a senha do portal, o nome completo e a data de nascimento, e atualiza somente o próprio cadastro.</p>
+    <p class="s" style="margin-bottom:0">Libere o acesso por CPF para o envio de informações. A senha individual serve apenas para pedidos de correção. Nada altera o cadastro sem a sua aprovação.</p>
     <div class="pm-sw"><button type="button" class="sw" role="switch" id="pm-sw" aria-checked="false" aria-labelledby="pm-swl" disabled><span class="sw-k" aria-hidden="true"></span></button><span id="pm-swl" class="pm-swl">Portal desativado</span></div>
     <div id="pm-off" class="pm-box" hidden><p style="margin:0">Enquanto estiver desativado, quem tentar entrar vê a mensagem: <b>“O acesso está temporariamente indisponível, fale com o secretário!”</b></p></div>
     <div id="pm-on" hidden>
-      <div class="pm-cod" aria-live="polite"><span>Senha do portal (vale para todos os membros)</span><code id="pm-cod" aria-label="Senha do portal">––––––––</code></div>
       <div class="pm-end"><span>Endereço para os membros</span><code id="pm-url"></code></div>
-      <div class="pa-acts"><button type="button" class="p" id="pm-cm">Copiar mensagem para enviar</button><button type="button" id="pm-cs">Copiar senha</button><button type="button" id="pm-cl">Copiar endereço</button><button type="button" id="pm-ns">Gerar nova senha</button></div>
-      <p class="hint" style="margin:10px 0 0">Nova senha encerra as sessões abertas. Ao desativar, a senha é apagada.</p>
+      <div class="pa-acts"><button type="button" id="pm-cl">Copiar endereço</button></div>
     </div>
+    <label class="pm-end"><span>CPF do membro</span><input id="pm-cpf" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00"></label>
+    <div class="pa-acts"><button type="button" class="p" id="pm-lib">Liberar acesso</button><button type="button" id="pm-sg">Gerar ou redefinir senha</button><button type="button" id="pm-sr">Revogar senha</button></div>
+    <p class="pm-end" id="pm-nova" role="status" hidden></p>
+    <h3>Acessos liberados</h3><ul id="pm-libs"></ul>
     <div id="pm-er" class="alert" role="alert"></div>
     <p class="hint" id="pm-ult" style="margin:var(--s4) 0 0"></p>
     <details class="pa-it" id="pm-lg" hidden><summary>Histórico do portal</summary><ul id="pm-lgl"></ul></details>
@@ -886,12 +888,12 @@ $('#fxs').onclick=async()=>{clearErr($('#cf-fx'));$('#fxer').textContent='';cons
  if(r.ok){toast('Faixas etárias salvas com sucesso');FXS.forEach(k=>$('#fx-'+k).value=r.j.faixas.find(f=>f.slug==k).ate);fxRange();return}
  const er=r.j.erros||[{msg:r.j.erro}];$('#fxer').innerHTML=er.map(x=>H(x.msg)).join('<br>');
  er.forEach(x=>{const i=x.campo&&$('#fx-'+x.campo);if(i){i.closest('label').classList.add('invalid');i.setAttribute('aria-invalid','true')}});const f=$('#cf-fx label.invalid input');if(f)foco(f)};
-/* ===== Fichas do Portal > Portal do Membro (chave geral + senha única de 8 dígitos; somente administrador) ===== */
+/* ===== Fichas do Portal > Portal do Membro (chave geral + liberação por CPF e senha individual; somente administrador) ===== */
 const PMA={rotulo:{on:'Portal ativado',off:'Portal desativado'},LG:{ativou:'Portal ativado',desativou:'Portal desativado',nova_senha:'Nova senha gerada'}};let PM=null;
 function pmTela(j){PM=j;const on=!!j.ativo,b=$('#pm-b'),sw=$('#pm-sw');
  b.textContent=on?PMA.rotulo.on:PMA.rotulo.off;b.className='pa-b '+(on?'ativo':'rev');
  sw.setAttribute('aria-checked',on);sw.disabled=false;$('#pm-swl').textContent=on?PMA.rotulo.on:PMA.rotulo.off;
- $('#pm-on').hidden=!on;$('#pm-off').hidden=on;$('#pm-cod').textContent=on?j.codigo:'––––––––';$('#pm-url').textContent=location.origin+'/membro';
+ $('#pm-on').hidden=!on;$('#pm-off').hidden=on;$('#pm-libs').innerHTML=(j.liberacoes||[]).map(l=>`<li>${H(l.nome||'Sem cadastro')} · ${H(l.cpf)} · ${H(fdh(l.liberado_em))} <button type="button" data-enc="${+l.id}">Encerrar</button></li>`).join('')||'<li>Nenhum acesso liberado.</li>';$('#pm-url').textContent=location.origin+'/membro';
  $('#pm-ult').textContent=j.alterado_em?'Última alteração: '+fdh(j.alterado_em)+(j.alterado_por?' · por '+j.alterado_por:''):'';
  $('#pm-lg').hidden=!(j.log&&j.log.length);$('#pm-lgl').innerHTML=(j.log||[]).map(l=>`<li>${H(PMA.LG[l.acao]||l.acao)} · ${H(fdh(l.created_at))} · ${H(l.por_nome)}</li>`).join('')}
 async function pmCarrega(){$('#pm-er').textContent='';const r=await api('/api/config/portal-membro');
@@ -899,14 +901,16 @@ async function pmCarrega(){$('#pm-er').textContent='';const r=await api('/api/co
  pmTela(r.j)}
 async function pmLiga(ativo){$('#pm-er').textContent='';const sw=$('#pm-sw');sw.disabled=true;const r=await api('/api/config/portal-membro',{m:'PUT',b:{ativo}});
  if(!r.ok){sw.disabled=false;$('#pm-er').textContent=r.j.erro||'Não foi possível alterar agora.';return}
- pmTela(r.j);toast(ativo?'Portal ativado. Copie a senha e envie aos membros.':'Portal desativado. Os membros não conseguem mais entrar.')}
-if(ADMIN)$('#pm-sw').onclick=()=>{if(!PM)return;if(PM.ativo)ask('Desativar o Portal do Membro','Os membros que estiverem com o portal aberto serão desconectados agora e quem tentar entrar verá que o acesso está temporariamente indisponível. A senha atual será apagada.','Sim, desativar',()=>pmLiga(false));else pmLiga(true)};
-if(ADMIN)$('#pm-ns').onclick=()=>ask('Gerar nova senha','A senha atual deixará de valer agora e os membros que estiverem com o portal aberto serão desconectados. Você precisará enviar a nova senha aos membros.','Sim, gerar nova senha',async()=>{$('#pm-er').textContent='';const r=await api('/api/config/portal-membro/nova-senha',{m:'POST',b:{}});if(!r.ok){$('#pm-er').textContent=r.j.erro||'Não foi possível gerar a senha.';return}pmTela(r.j);toast('Nova senha gerada')},false);
+ pmTela(r.j);toast(ativo?'Portal ativado.':'Portal desativado. Os membros não conseguem mais entrar.')}
+if(ADMIN)$('#pm-sw').onclick=()=>{if(!PM)return;if(PM.ativo)ask('Desativar o Portal do Membro','Os membros que estiverem com o portal aberto serão desconectados agora e quem tentar entrar verá que o acesso está temporariamente indisponível.','Sim, desativar',()=>pmLiga(false));else pmLiga(true)};
+async function pmAcao(url){$('#pm-er').textContent='';$('#pm-nova').hidden=true;const r=await api('/api/config/portal-membro'+url,{m:'POST',b:{cpf:$('#pm-cpf').value}});if(!r.ok){$('#pm-er').textContent=r.j.erro||'Não foi possível concluir.';return null}return r.j}
+if(ADMIN){$('#pm-lib').onclick=async()=>{const j=await pmAcao('/liberar');if(j){pmTela(j);toast('Acesso liberado')}};
+ $('#pm-libs').onclick=async e=>{const id=e.target.dataset.enc;if(!id)return;const j=await pmAcao('/encerrar/'+id);if(j){pmTela(j);toast('Acesso encerrado')}};
+ $('#pm-sg').onclick=()=>ask('Gerar senha individual','Se já houver uma senha para este CPF, ela deixará de valer.','Sim, gerar',async()=>{const j=await pmAcao('/senha');if(!j)return;const p=$('#pm-nova');p.textContent=`Senha de ${j.nome}: ${j.senha} (anote agora, ela não será mostrada novamente)`;p.hidden=false},false);
+ $('#pm-sr').onclick=()=>ask('Revogar senha individual','O membro não poderá mais pedir correções com a senha atual.','Sim, revogar',async()=>{if(await pmAcao('/senha/revogar'))toast('Senha revogada')})}
 async function pmCopia(t,ok){let c=false;try{await navigator.clipboard.writeText(t);c=true}catch(_){try{const x=document.createElement('textarea');x.value=t;x.style.position='fixed';x.style.opacity='0';document.body.appendChild(x);x.select();c=document.execCommand('copy');x.remove()}catch(__){}}
  if(c)toast(ok);else toast('Não foi possível copiar automaticamente. Selecione e copie o texto manualmente.','err')}
-if(ADMIN)$('#pm-cs').onclick=()=>PM&&PM.codigo&&pmCopia(PM.codigo,'Senha copiada');
 if(ADMIN)$('#pm-cl').onclick=()=>pmCopia(location.origin+'/membro','Endereço copiado');
-if(ADMIN)$('#pm-cm').onclick=()=>PM&&PM.codigo&&pmCopia(`Atualize o seu cadastro na igreja:\n${location.origin}/membro\nSenha do portal: ${PM.codigo}\nInforme também o seu nome completo e a data de nascimento.`,'Mensagem copiada');
 /* ===== Relatórios: comparativo (período atual x anterior) ===== */
 let RQ='',REL_INI=false;const rlMark=()=>document.querySelectorAll('[data-rd]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.rd==$('#rld').value));
 document.querySelectorAll('[data-rd]').forEach(b=>b.onclick=()=>{$('#rld').value=b.dataset.rd;relatorio()});

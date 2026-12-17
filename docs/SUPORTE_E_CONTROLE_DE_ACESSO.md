@@ -8,8 +8,7 @@
 | Usuário comum | Um administrador. | Somente as congregações liberadas. |
 | Acesso individual de membro (perfil `membro`) | Um administrador, ao liberar o acesso de um cadastro. | Somente o próprio cadastro, no portal. |
 
-A *senha única do Portal do Membro* (Configuração > Portal do Membro) não é uma conta: é uma senha compartilhada com os membros,
-que a igreja pode trocar ou desativar. Os logins `admin` e `zack` não são aceitos: cada pessoa usa uma conta individual.
+No *Portal do Membro*, o envio de informações exige apenas o CPF liberado pelo administrador; a correção de cadastro exige a senha individual daquele CPF (guardada só como hash). Nenhuma delas é conta de usuário. Os logins `admin` e `zack` não são aceitos: cada pessoa usa uma conta individual.
 
 ## Responsabilidades
 - **Igreja (em regra, a controladora dos dados):** decidir sobre o tratamento e os pedidos dos titulares, designar administradores,
